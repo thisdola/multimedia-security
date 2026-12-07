@@ -12,22 +12,18 @@ or press Ctrl+C. You need Python installed.
 
 ## Two computers
 
-Install on both computers:
+Both need Python and this folder (on GitHub: Code, then Download ZIP), on the same network.
 
-    pip install -r requirements.txt
+1. **Camera computer:** double-click `camera.bat`. It shows its address and creates
+   `secret.key`, `signing.key` and `signing.pub`. If Windows Firewall asks, allow access on
+   private networks.
+2. Copy `secret.key` and `signing.pub` into the folder on the viewer computer, by USB stick or
+   another safe route. Never send or commit `secret.key` or `signing.key`.
+3. **Viewer computer:** double-click `viewer.bat` and type the camera's address. It is
+   remembered; to change it, run `viewer.bat ADDRESS`.
 
-1. On the server (needs a camera), use its own network address:
-
-       python server_enchanced.py 192.168.1.103
-
-   The first run creates `secret.key`, `signing.key` and `signing.pub`.
-2. Copy `secret.key` and `signing.pub` to this folder on the client by a safe route
-   (USB stick, `scp`). Never commit `secret.key` or `signing.key`.
-3. On the client:
-
-       python client.py 192.168.1.103
-
-Without an address, both use `127.0.0.1` (same computer). Port: `--port`, default 5555.
+Without the batch files (any system): `pip install -r requirements.txt`, then
+`python run.py camera` and `python run.py viewer ADDRESS`. The port is 5555.
 
 ## Dashboard
 
