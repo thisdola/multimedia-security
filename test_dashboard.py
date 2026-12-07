@@ -55,6 +55,18 @@ class DashboardTest(unittest.TestCase):
         self.assertTrue(self.request("GET", "/api/status")[1]["picture"]["genuine"])
         self.assertEqual(self.request("GET", "/latest.png")[1], self.genuine)
 
+    def test_history_is_listed_and_served(self):
+        self.assertEqual(self.request("GET", "/api/status")[1]["history"], [])
+        os.makedirs(self.path("history"))
+        for name in ("1000.png", "2000.png"):
+            with open(os.path.join(self.path("history"), name), "wb") as f:
+                f.write(self.genuine)
+        status = self.request("GET", "/api/status")[1]
+        self.assertEqual((status["history"], status["history_total"]), ([2000, 1000], 2))
+        self.assertEqual(self.request("GET", "/history/1000.png")[1], self.genuine)
+        for url in ["/history/3.png", "/history/../signing.key", "/history/..%2Fsigning.key", "/history/"]:
+            self.assertEqual(self.request("GET", url)[0], 404)
+
     def test_pages_are_served(self):
         for url in ["/", "/app.js", "/style.css"]:
             self.assertEqual(self.request("GET", url)[0], 200)

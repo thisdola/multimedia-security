@@ -1,4 +1,4 @@
-"""Web page for the viewer: live picture, check a picture, event log.
+"""Web page for the viewer: live picture, check a picture, movement history, event log.
 
 Run `python dashboard.py` next to client.py and open http://127.0.0.1:8000
 """
@@ -15,12 +15,14 @@ from urllib.parse import unquote
 from PIL import Image
 
 import events
+import history
 from protocol import load_secret
 from signature import check_signature, load_public
 from verify import examine
 
 MAX_UPLOAD = 10_000_000
 MAX_PIXELS = 16_000_000
+SHOWN = 24  # newest history pictures listed on the page
 WEB = Path(__file__).parent / "web"
 FILES = {"/": ("index.html", "text/html; charset=utf-8"),
          "/style.css": ("style.css", "text/css; charset=utf-8"),
@@ -41,6 +43,7 @@ class Server(ThreadingHTTPServer):
 def make_server(port, folder, public, secret):
     latest = Path(folder) / "filenameDec.png"
     log = os.path.join(folder, "events.db")
+    saved = os.path.join(folder, "history")
 
     class Handler(BaseHTTPRequestHandler):
         timeout = 10
@@ -73,6 +76,14 @@ def make_server(port, folder, public, secret):
             if self.path in FILES:
                 name, content_type = FILES[self.path]
                 return self.reply(200, (WEB / name).read_bytes(), content_type)
+            if self.path.startswith("/history/"):
+                name = self.path[len("/history/"):]
+                if history.NAME.fullmatch(name):  # digits only, so no other file can be asked for
+                    try:
+                        return self.reply(200, (Path(saved) / name).read_bytes(), "image/png")
+                    except OSError:
+                        pass
+                return self.reply(404, {"error": "Not found"})
             if self.path not in ("/api/status", "/latest.png"):
                 return self.reply(404, {"error": "Not found"})
             try:
@@ -90,7 +101,9 @@ def make_server(port, folder, public, secret):
                 # age since arrival uses this computer's clock only; the camera's may differ
                 picture = {"genuine": taken is not None, "taken_ms": taken,
                            "received": received, "age": max(0, time.time() - received)}
-            self.reply(200, {"picture": picture, "events": events.recent(log)})
+            kept = history.times(saved)
+            self.reply(200, {"picture": picture, "events": events.recent(log),
+                             "history": kept[:SHOWN], "history_total": len(kept)})
 
         def do_POST(self):
             if not self.local_request():

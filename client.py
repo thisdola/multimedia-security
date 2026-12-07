@@ -9,6 +9,7 @@ from cryptography.exceptions import InvalidTag
 from PIL import Image
 
 import events
+import history
 from dec import decrypt_image
 from protocol import handshake, load_secret, recv_msg
 from robust_watermark import MAX_ERROR, WATERMARK, error_rate, watermark_key
@@ -44,7 +45,8 @@ def save_checked(data, folder, key, public_key):
     return taken_ms
 
 
-def receive_images(sock, secret, public_key, folder="Downloads", report=lambda kind, message: None):
+def receive_images(sock, secret, public_key, folder="Downloads", report=lambda kind, message: None,
+                   keep=lambda data, taken_ms: None):
     with sock.makefile("rb") as reader:
         key = handshake(sock, reader, secret, is_server=False)
         mark_key = watermark_key(secret)
@@ -52,7 +54,9 @@ def receive_images(sock, secret, public_key, folder="Downloads", report=lambda k
         was_late = False
         for number in itertools.count():
             data = decrypt_image(recv_msg(reader), key, number)
-            age = time.time() - save_checked(data, folder, mark_key, public_key) / 1000
+            taken_ms = save_checked(data, folder, mark_key, public_key)
+            age = time.time() - taken_ms / 1000
+            keep(data, taken_ms)
             # only a warning: the two computers' clocks may differ
             late = f" WARNING: taken {age:.0f} s ago" if age > 30 else ""
             print(f"[CLIENT] Image {number + 1} saved{late}")
@@ -61,11 +65,11 @@ def receive_images(sock, secret, public_key, folder="Downloads", report=lambda k
             was_late = bool(late)
 
 
-def connect_once(address, secret, public_key, report, folder="Downloads"):
+def connect_once(address, secret, public_key, report, folder="Downloads", keep=lambda data, taken_ms: None):
     """One connection from start to end. Returns when it fails, so the caller can retry."""
     try:
         with socket.create_connection(address, timeout=60) as sock:
-            receive_images(sock, secret, public_key, folder, report)
+            receive_images(sock, secret, public_key, folder, report, keep)
     except (OSError, ValueError, InvalidTag) as err:
         print(f"[CLIENT] Disconnected: {err!r}. Retrying in 5s")
         report("disconnected", f"Not connected: {str(err) or type(err).__name__}")
@@ -77,6 +81,8 @@ def main():
     parser.add_argument("--port", type=int, default=5555)
     parser.add_argument("--secret", default="secret.key")
     parser.add_argument("--public", default="signing.pub")
+    parser.add_argument("--motion", type=float, default=1.0,
+                        help="percent of the picture that must change to keep it, 0 keeps nothing")
     args = parser.parse_args()
     secret = load_secret(args.secret)
     public_key = load_public(args.public)
@@ -84,8 +90,9 @@ def main():
     def report(kind, message):
         events.record(os.path.join("Downloads", "events.db"), kind, message)
 
+    recorder = history.Recorder(os.path.join("Downloads", "history"), args.motion)
     while True:
-        connect_once((args.host, args.port), secret, public_key, report)
+        connect_once((args.host, args.port), secret, public_key, report, keep=recorder.add)
         time.sleep(5)
 
 

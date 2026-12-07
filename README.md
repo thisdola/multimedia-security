@@ -40,6 +40,15 @@ and lists connections and problems. It is reachable only from that computer.
 
 ![Dashboard](docs/dashboard.png)
 
+## Movement history
+
+The client keeps a picture in `Downloads/history` when something moves, at most one every
+5 seconds and 500 in all (the oldest are deleted). The dashboard lists them, and selecting
+one checks it. Each file is the signed original.
+
+`python client.py --motion 3` needs more of the picture to change (default 1 percent);
+`--motion 0` keeps nothing.
+
 ## Check a saved picture
 
     python verify.py picture.png
