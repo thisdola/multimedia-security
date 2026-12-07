@@ -1,6 +1,7 @@
 import io
 import os
 import tempfile
+import time
 import unittest
 
 import numpy as np
@@ -46,11 +47,25 @@ class HistoryTest(unittest.TestCase):
         self.assertFalse(recorder.add(frame(square_at=300, seed=3), 2000))
         self.assertTrue(recorder.add(frame(square_at=100, seed=4), 2000 + history.GAP_MS))
 
-    def test_only_the_newest_are_kept(self):
-        recorder = history.Recorder(self.folder, keep=2)
-        for number in range(5):
-            recorder.add(frame(square_at=100 + 100 * (number % 2), seed=number), number * history.GAP_MS)
-        self.assertEqual(history.times(self.folder), [4 * history.GAP_MS, 3 * history.GAP_MS])
+    def test_constant_movement_is_saved_less_and_less_often(self):
+        recorder = history.Recorder(self.folder)
+        pictures = [frame(square_at=100, seed=1), frame(square_at=300, seed=2)]
+        recorder.add(pictures[0], 0)
+        saved = [second for second in range(1, 121) if recorder.add(pictures[second % 2], second * 1000)]
+        self.assertEqual(saved, [1, 6, 16, 36, 66, 96])
+        # after a quiet spell the next movement is kept at once
+        recorder.add(pictures[0], 121_000)
+        self.assertTrue(recorder.add(pictures[1], 200_000))
+
+    def test_old_and_surplus_pictures_are_deleted(self):
+        os.makedirs(self.folder)
+        for number in (1, 2, 3, 4):
+            with open(os.path.join(self.folder, f"{number}.png"), "wb") as f:
+                f.write(b"x" * 100)
+        long_ago = time.time() - history.MAX_AGE_S - 60
+        os.utime(os.path.join(self.folder, "4.png"), (long_ago, long_ago))
+        history.prune(self.folder, max_bytes=350)  # room for three, newest first
+        self.assertEqual(history.times(self.folder), [3, 2])
 
     def test_zero_turns_it_off_and_a_bad_folder_is_survived(self):
         off = history.Recorder(self.folder, percent=0)

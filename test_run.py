@@ -4,6 +4,7 @@ import os
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 from run import ADDRESS_FILE, KEYS, plan, run
 
@@ -36,13 +37,22 @@ class RoleTest(unittest.TestCase):
         self.assertEqual((first, others), (["server_enchanced.py", "192.168.1.20"], []))
         self.assertIn("192.168.1.20", message)
 
+    def test_start_is_refused_in_a_viewer_folder(self):
+        open("signing.pub", "w").close()
+        for role in ("both", "camera"):
+            with self.assertRaises(SystemExit):
+                plan(role, "192.168.1.20")
+
     def test_viewer_needs_the_keys_and_remembers_the_address(self):
         with self.assertRaises(SystemExit):
             plan("viewer", "192.168.1.20")
         for name in KEYS:
             open(name, "w").close()
         self.assertEqual(plan("viewer", "192.168.1.20")[0], ["client.py", "192.168.1.20"])
-        self.assertEqual(plan("viewer", None)[0], ["client.py", "192.168.1.20"])
+        with mock.patch("builtins.input", return_value=""):  # Enter keeps the saved one
+            self.assertEqual(plan("viewer", None)[0], ["client.py", "192.168.1.20"])
+        with mock.patch("builtins.input", return_value="192.168.1.25"):
+            self.assertEqual(plan("viewer", None)[0], ["client.py", "192.168.1.25"])
         self.assertEqual(plan("viewer", "192.168.1.30")[0], ["client.py", "192.168.1.30"])
         with open(ADDRESS_FILE) as f:
             self.assertEqual(f.read(), "192.168.1.30")

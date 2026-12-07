@@ -47,6 +47,16 @@ class SignatureTest(unittest.TestCase):
         self.assertIsNone(self.resave(self.img, taken="soon"))
         self.assertIsNone(self.resave(self.img, signature="abc"))
 
+    def test_a_copied_public_key_is_never_replaced(self):
+        with open(self.path("signing.pub"), "rb") as f:
+            copied = f.read()
+        os.remove(self.path("signing.key"))
+        with self.assertRaises(SystemExit):
+            create_keys(self.path("signing.key"), self.path("signing.pub"))
+        with open(self.path("signing.pub"), "rb") as f:
+            self.assertEqual(f.read(), copied)
+        self.assertFalse(os.path.exists(self.path("signing.key")))
+
     def test_hidden_area_is_refused(self):
         alpha = np.full(self.img.shape[:2], 255, np.uint8)
         alpha[:50, :50] = 0

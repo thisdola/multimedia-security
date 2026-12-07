@@ -13,6 +13,8 @@ import time
 import webbrowser
 from pathlib import Path
 
+from signature import check_not_viewer_folder
+
 URL = "http://127.0.0.1:8000"
 ADDRESS_FILE = "camera-address.txt"
 KEYS = ("secret.key", "signing.pub")
@@ -69,11 +71,14 @@ def lan_address():
 
 def plan(role, address):
     """What to start for a role: first program, the others, the file to wait for, the message."""
+    if role != "viewer":
+        check_not_viewer_folder("signing.key", "signing.pub")
     if role == "camera":
         address = address or lan_address()
         message = (f"The camera computer is ready at address {address}\n"
                    f"Copy {KEYS[0]} and {KEYS[1]} to the viewer's folder (USB stick), then run viewer.bat there.\n"
                    "If Windows Firewall asks, allow access on private networks.\n"
+                   "If the viewer cannot connect and you use a VPN, turn it off and start again.\n"
                    "The camera turns on when a viewer connects.")
         return ["server_enchanced.py", address], [], "signing.pub", message
     if role == "viewer":
@@ -81,14 +86,20 @@ def plan(role, address):
         if missing:
             raise SystemExit(f"Copy {' and '.join(missing)} from the camera computer into this folder first.")
         saved = Path(ADDRESS_FILE)
-        if not address and saved.exists():
-            address = saved.read_text().strip()
         if not address:
-            address = input("Address of the camera computer (shown in its window): ").strip()
+            previous = saved.read_text().strip() if saved.exists() else ""
+            hint = f"[{previous}] (Enter keeps it)" if previous else "(shown in its window)"
+            try:
+                address = input(f"Address of the camera computer {hint}: ").strip() or previous
+            except EOFError:  # no keyboard attached
+                address = previous
         if not address:
             raise SystemExit("No address given.")
         saved.write_text(address)
-        message = f"Watching the camera at {address}. To use another address: viewer.bat ADDRESS\nDashboard: {URL}"
+        message = f"Watching the camera at {address}.\nDashboard: {URL}"
+        if os.path.exists("signing.key"):
+            message += ("\nNote: signing.key is in this folder. Unless this is also the camera computer,\n"
+                        "delete it here: whoever has it can fake your pictures.")
         return ["client.py", address], [["dashboard.py"]], "signing.pub", message
     message = f"Dashboard: {URL}\nThe camera is on."
     return ["server_enchanced.py"], [["client.py"], ["dashboard.py"]], "signing.pub", message
