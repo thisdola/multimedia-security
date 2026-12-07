@@ -7,7 +7,6 @@ from pathlib import Path
 
 from cryptography.exceptions import UnsupportedAlgorithm
 
-from Compress import compress
 from Watermarking import Watermarking, WATERMARK
 from enc import encrypt_image
 from protocol import handshake, load_secret, send_msg
@@ -42,8 +41,7 @@ def start_camera(name, warm_up=2):
 
 
 def prepare_image(path):
-    """Compress and watermark the picture in place, return its bytes."""
-    compress(path, path)
+    """Watermark the picture in place, return its bytes."""
     Watermarking(path, path, WATERMARK).embed_watermark()
     return Path(path).read_bytes()
 

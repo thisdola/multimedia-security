@@ -1,6 +1,6 @@
 # SecureImageTransmission
 
-The server takes a webcam picture, reduces it to 40 colours, hides a watermark in it,
+The server takes a webcam picture, hides a watermark in it,
 encrypts it and sends it to the client. The client decrypts it, checks the watermark
 and saves it to `Downloads/filenameDec.png`.
 
@@ -36,5 +36,7 @@ The server serves one client at a time.
     pip install -r requirements-eval.txt
     python -m unittest
     python evaluate.py
+    python compare_compression.py datasets/kodak
 
-The project plan is in `docs/PLAN.md`, the results in `docs/baseline.md`.
+The project plan is in `docs/PLAN.md`, the results in `docs/`.
+The second command needs the 24 Kodak photos (https://r0k.us/graphics/kodak/) in `datasets/kodak`.
