@@ -1,0 +1,96 @@
+import io
+import os
+import socket
+import struct
+import tempfile
+import threading
+import unittest
+
+import numpy as np
+from cryptography.exceptions import InvalidTag
+from PIL import Image
+
+from client import receive_images, save_checked
+from dec import decrypt_image
+from enc import encrypt_image
+from protocol import recv_msg
+from server_enchanced import prepare_image, serve_client
+
+SECRET = os.urandom(32)
+
+
+class PipelineTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = tmp.name
+        self.picture = os.path.join(self.dir, "picture.png")
+        pixels = np.random.default_rng(1).integers(0, 256, (48, 64, 3), dtype=np.uint8)
+        Image.fromarray(pixels).save(self.picture)
+
+    def run_session(self, client_secret, images):
+        server_sock, client_sock = socket.socketpair()
+        client_sock.settimeout(10)
+        queue = iter(images)
+        server_errors = []
+
+        def next_image():
+            try:
+                return next(queue)
+            except StopIteration:
+                raise ConnectionError("no more images")
+
+        def server():
+            with server_sock:
+                try:
+                    serve_client(server_sock, SECRET, next_image)
+                except (OSError, ValueError) as err:
+                    server_errors.append(err)
+
+        thread = threading.Thread(target=server)
+        thread.start()
+        with client_sock:
+            try:
+                receive_images(client_sock, client_secret, os.path.join(self.dir, "out"))
+            except (OSError, ValueError) as err:
+                client_error = err
+        thread.join()
+        return client_error, server_errors[0]
+
+    def test_two_images_arrive_unchanged(self):
+        first = prepare_image(self.picture)
+        second = prepare_image(self.picture)
+        error, _ = self.run_session(SECRET, [first, second])
+        self.assertIsInstance(error, ConnectionError)
+        with open(os.path.join(self.dir, "out", "filenameDec.png"), "rb") as f:
+            self.assertEqual(f.read(), second)
+
+    def test_wrong_secret_gets_nothing(self):
+        client_error, server_error = self.run_session(os.urandom(32), [b"private"])
+        self.assertIsInstance(client_error, (ValueError, ConnectionError))
+        self.assertIsInstance(server_error, (ValueError, ConnectionError))
+        self.assertFalse(os.path.exists(os.path.join(self.dir, "out")))
+
+    def test_changed_or_replayed_data_is_rejected(self):
+        key = os.urandom(32)
+        blob = encrypt_image(b"picture", key, 0)
+        with self.assertRaises(InvalidTag):
+            decrypt_image(blob[:-1] + bytes([blob[-1] ^ 1]), key, 0)
+        with self.assertRaises(InvalidTag):
+            decrypt_image(blob, key, 1)
+
+    def test_picture_without_watermark_is_not_kept(self):
+        data = io.BytesIO()
+        Image.new("RGB", (64, 48)).save(data, "PNG")
+        folder = os.path.join(self.dir, "out")
+        with self.assertRaises(ValueError):
+            save_checked(data.getvalue(), folder)
+        self.assertEqual(os.listdir(folder), [])
+
+    def test_huge_length_is_refused(self):
+        with self.assertRaises(ValueError):
+            recv_msg(io.BytesIO(struct.pack(">I", 2**31)))
+
+
+if __name__ == "__main__":
+    unittest.main()
