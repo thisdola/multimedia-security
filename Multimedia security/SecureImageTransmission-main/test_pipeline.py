@@ -14,7 +14,7 @@ from client import receive_images, save_checked
 from dec import decrypt_image
 from enc import encrypt_image
 from protocol import recv_msg
-from server_enchanced import prepare_image, serve_client
+from server_enchanced import next_frame, prepare_image, serve_client
 
 SECRET = os.urandom(32)
 
@@ -86,6 +86,21 @@ class PipelineTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             save_checked(data.getvalue(), folder)
         self.assertEqual(os.listdir(folder), [])
+
+    def test_camera_is_waited_for(self):
+        class Camera:
+            def __init__(self, answers):
+                self.answers = iter(answers)
+
+            def query_image(self):
+                return next(self.answers, False)
+
+            def get_image(self):
+                return "frame"
+
+        self.assertEqual(next_frame(Camera([False, False, True])), "frame")
+        with self.assertRaises(SystemExit):
+            next_frame(Camera([]), timeout=0.2)
 
     def test_huge_length_is_refused(self):
         with self.assertRaises(ValueError):
