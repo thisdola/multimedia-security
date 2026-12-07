@@ -7,3 +7,4 @@ __pycache__/
 datasets/
 *.tamper.png
 !docs/*.png
+.venv/
