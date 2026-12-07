@@ -69,10 +69,47 @@ function showEvents(events) {
   }));
 }
 
+const kept = new Map(); // capture time -> list item, so pictures are not loaded again
+
+function historyItem(taken) {
+  const item = document.createElement("li");
+  const button = document.createElement("button");
+  button.type = "button";
+  const picture = document.createElement("img");
+  picture.src = `/history/${taken}.png`;
+  picture.alt = "";
+  picture.loading = "lazy";
+  const label = document.createElement("span");
+  label.textContent = clock(taken);
+  button.append(picture, label);
+  button.setAttribute("aria-label", `Check the picture from ${clock(taken)}`);
+  button.addEventListener("click", async () => {
+    const response = await fetch(picture.src);
+    if (!response.ok) return;
+    $("check-title").scrollIntoView({ block: "start" });
+    checkFile(new File([await response.blob()], `${taken}.png`));
+  });
+  item.append(button);
+  return item;
+}
+
+function showHistory(times, total) {
+  const key = times.join();
+  if (key === [...kept.keys()].join()) return;
+  const items = times.map((taken) => [taken, kept.get(taken) || historyItem(taken)]);
+  kept.clear();
+  for (const [taken, item] of items) kept.set(taken, item);
+  $("history").replaceChildren(...kept.values());
+  setText($("history-note"), total === 0
+    ? "Pictures are kept here when something moves in view."
+    : `Showing ${times.length} of ${total}. Select one to check it. All are in Downloads/history.`);
+}
+
 async function refresh() {
   try {
     const status = await (await fetch("/api/status")).json();
     showEvents(status.events);
+    showHistory(status.history, status.history_total);
     if (!paused) {
       if (status.picture) await showPicture(status.picture.received);
       showLive(status.picture);

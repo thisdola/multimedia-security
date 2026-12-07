@@ -53,6 +53,12 @@ It listens on `127.0.0.1` only, refuses requests addressed to any other host nam
 uploads only from its own page, and limits their size. It has no password, so **any user or
 program on the viewer's computer can see the latest picture and the event log**.
 
+## Movement history
+
+Saved pictures are ordinary unencrypted files. Each one's signature shows it is genuine and
+when it was taken, but **nothing shows that the set is complete**: anyone with access to the
+viewer's computer can delete pictures without leaving a trace.
+
 ## Out of scope
 
 - Malware or another user with access to either computer.
