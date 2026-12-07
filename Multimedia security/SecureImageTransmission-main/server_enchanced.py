@@ -7,7 +7,6 @@ import time
 from pathlib import Path
 
 import numpy as np
-from cryptography.exceptions import UnsupportedAlgorithm
 from PIL import Image
 
 import tamper_watermark
@@ -16,6 +15,7 @@ from Watermarking import WATERMARK
 from enc import encrypt_image
 from protocol import handshake, load_secret, send_msg
 from robust_watermark import embed, watermark_key
+from signature import create_keys, load_private, save_signed
 
 
 def find_camera():
@@ -53,14 +53,15 @@ def start_camera(name, warm_up=2):
     return cam
 
 
-def prepare_image(path, secret):
-    """Watermark the picture in place, return its bytes."""
+def prepare_image(path, secret, signing_key):
+    """Watermark and sign the picture in place, return its bytes."""
     with Image.open(path) as picture:
         img = np.array(picture.convert("RGB"))
     img = embed(img, WATERMARK, watermark_key(secret))
     # the fragile mark goes last: any change made after it counts as tampering
-    img = tamper_watermark.embed(img, tamper_watermark.tamper_key(secret), time.time_ns() // 1_000_000)
-    Image.fromarray(img).save(path)
+    taken_ms = time.time_ns() // 1_000_000
+    img = tamper_watermark.embed(img, tamper_watermark.tamper_key(secret), taken_ms)
+    save_signed(img, path, signing_key, taken_ms)
     return Path(path).read_bytes()
 
 
@@ -83,6 +84,7 @@ def main():
     parser.add_argument("host", nargs="?", default="127.0.0.1", help="address to listen on")
     parser.add_argument("--port", type=int, default=5555)
     parser.add_argument("--secret", default="secret.key")
+    parser.add_argument("--signing-key", default="signing.key")
     args = parser.parse_args()
 
     if not os.path.exists(args.secret):
@@ -90,6 +92,11 @@ def main():
             f.write(os.urandom(32))
         print(f"Created {args.secret}. Copy it to the client by a safe route (USB stick, scp).")
     secret = load_secret(args.secret)
+    if not os.path.exists(args.signing_key):
+        public_path = os.path.splitext(args.signing_key)[0] + ".pub"
+        create_keys(args.signing_key, public_path)
+        print(f"Created {args.signing_key} (stays here) and {public_path} (copy it to the client).")
+    signing_key = load_private(args.signing_key)
     camera = find_camera()
     import pygame.image
 
@@ -107,12 +114,12 @@ def main():
                 if cam is None:
                     cam = start_camera(camera)
                 pygame.image.save(next_frame(cam), "filename.png")
-                return prepare_image("filename.png", secret)
+                return prepare_image("filename.png", secret, signing_key)
 
             with conn:
                 try:
                     serve_client(conn, secret, next_image)
-                except (OSError, ValueError, UnsupportedAlgorithm) as err:
+                except (OSError, ValueError) as err:
                     print(f"[SERVER] Client dropped: {err!r}")
                 finally:
                     if cam:
