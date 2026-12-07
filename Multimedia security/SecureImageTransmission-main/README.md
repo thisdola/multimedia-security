@@ -23,11 +23,19 @@ Install on both computers:
 
 Without an address, both use `127.0.0.1` (same computer). Port: `--port`, default 5555.
 
+## Check a saved picture
+
+    python verify.py picture.jpg
+
+It says whether the picture carries the watermark made with your `secret.key`. The mark
+survives JPEG, noise and blur, but not cropping or shifting. Finding it does **not** show
+that the picture is unedited.
+
 ## Security
 
 - Key: Diffie-Hellman (2048-bit), mixed with `secret.key`, so both sides prove who they are.
 - Encryption: AES-256-GCM, which rejects changed or replayed pictures.
-- Watermark: a fixed public label in the lowest bit of the red channel.
+- Watermark: a keyed DWT-DCT mark in the brightness of the picture (`robust_watermark.py`).
 
 The server serves one client at a time.
 
@@ -37,6 +45,7 @@ The server serves one client at a time.
     python -m unittest
     python evaluate.py datasets/kodak
     python compare_compression.py datasets/kodak
+    python tune_watermark.py datasets/kodak
 
 The project plan is in `docs/PLAN.md`, the results in `docs/`.
-Both commands use the 24 Kodak photos (https://r0k.us/graphics/kodak/) in `datasets/kodak`.
+These commands use the 24 Kodak photos (https://r0k.us/graphics/kodak/) in `datasets/kodak`.

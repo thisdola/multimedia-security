@@ -6,11 +6,14 @@ import threading
 import time
 from pathlib import Path
 
+import numpy as np
 from cryptography.exceptions import UnsupportedAlgorithm
+from PIL import Image
 
-from Watermarking import Watermarking, WATERMARK
+from Watermarking import WATERMARK
 from enc import encrypt_image
 from protocol import handshake, load_secret, send_msg
+from robust_watermark import embed, watermark_key
 
 
 def find_camera():
@@ -25,25 +28,34 @@ def find_camera():
 def next_frame(cam, timeout=10):
     """Wait for a new frame, so a black or old picture is never sent."""
     deadline = time.monotonic() + timeout
-    while not cam.query_image():
-        if time.monotonic() > deadline:
-            raise SystemExit("Error: the camera sends no pictures")
-        time.sleep(0.05)
-    return cam.get_image()
+    try:
+        while not cam.query_image():
+            if time.monotonic() > deadline:
+                raise SystemExit("Error: the camera sends no pictures")
+            time.sleep(0.05)
+        return cam.get_image()
+    except SystemError as err:  # pygame raises this when the camera drops out
+        raise OSError(f"camera failed: {err}") from err
 
 
 def start_camera(name, warm_up=2):
     import pygame.camera
     cam = pygame.camera.Camera(name, (640, 480))
     cam.start()
-    next_frame(cam)
+    try:
+        next_frame(cam)
+    except OSError:
+        cam.stop()
+        raise
     time.sleep(warm_up)  # the first frames are dark while the exposure adjusts
     return cam
 
 
-def prepare_image(path):
+def prepare_image(path, key):
     """Watermark the picture in place, return its bytes."""
-    Watermarking(path, path, WATERMARK).embed_watermark()
+    with Image.open(path) as picture:
+        img = np.array(picture.convert("RGB"))
+    Image.fromarray(embed(img, WATERMARK, key)).save(path)
     return Path(path).read_bytes()
 
 
@@ -73,6 +85,7 @@ def main():
             f.write(os.urandom(32))
         print(f"Created {args.secret}. Copy it to the client by a safe route (USB stick, scp).")
     secret = load_secret(args.secret)
+    mark_key = watermark_key(secret)
     camera = find_camera()
     import pygame.image
 
@@ -90,7 +103,7 @@ def main():
                 if cam is None:
                     cam = start_camera(camera)
                 pygame.image.save(next_frame(cam), "filename.png")
-                return prepare_image("filename.png")
+                return prepare_image("filename.png", mark_key)
 
             with conn:
                 try:

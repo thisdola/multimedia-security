@@ -34,9 +34,9 @@ Describes the code as it is today.
 | T5 | Stranger on the network | Keeps the server busy so the viewer cannot connect | **Partly stopped.** The whole handshake must finish within 10 s | One client at a time, so many repeated connections can still delay the viewer |
 | T6 | Stranger on the network | Floods it with handshakes (about 1 s of work each) | **Not stopped** | X25519 makes each one far cheaper |
 | T7 | Has a copy of `secret.key` | Watches the camera, or sends fake pictures to the viewer | **Not stopped** | One shared secret; no per-viewer keys, no way to revoke one |
-| T8 | Has a saved picture | Edits it and presents it as genuine | **Not stopped.** Nothing checks saved pictures | No signature, no tamper map |
-| T9 | Has any picture, or none | Puts our watermark on a fake picture | **Not stopped.** The label and method are public | The watermark must depend on a key |
-| T10 | Has a saved picture | Removes the watermark | **Not stopped.** JPEG, resizing or noise destroys it (`watermarks.md`) | `robust_watermark.py` survives these but is not used by the app yet |
+| T8 | Has a saved picture | Edits it and presents it as genuine | **Not stopped.** `verify.py` finds the mark, but an edited picture usually still carries it | No signature, no tamper map |
+| T9 | Has any picture, or none | Puts our watermark on a fake picture | **Mostly stopped.** Placing the mark needs `secret.key` | Anyone with `secret.key` can. Copying the mark from a real picture onto a fake one has not been tested |
+| T10 | Has a saved picture | Removes the watermark | **Partly stopped.** Survives JPEG, noise, blur and resizing (`watermarks.md`) | Cropping or shifting the picture loses it |
 
 `secret.key`, `Downloads/` and `filename.png` are ordinary unencrypted files, protected
 only by the computer's own file permissions.
@@ -49,8 +49,9 @@ only by the computer's own file permissions.
 
 ## What this changes in the plan
 
-- **A watermark alone cannot prove a picture is genuine** (T9). Milestones 4 and 6 must
-  place the marks using a secret key. The proof of origin is the signature (milestone 7):
+- **A watermark alone cannot prove a picture is genuine** (T8, T9). Marks are placed with
+  a secret key, including the tamper map to come (milestone 6). The proof of origin is the
+  signature (milestone 7):
   the server keeps the private key, and anyone can check with the public key.
 - A signature breaks when a picture is re-saved as JPEG. The robust watermark covers that
   case, so the two work together.

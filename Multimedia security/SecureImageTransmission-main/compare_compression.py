@@ -19,9 +19,9 @@ from PIL import Image
 from skimage.metrics import peak_signal_noise_ratio, structural_similarity
 from sklearn.cluster import MiniBatchKMeans
 
-from Watermarking import Watermarking, WATERMARK
+import robust_watermark
+from Watermarking import WATERMARK
 from dec import decrypt_image
-from detect_and_remove import DetectAndRemove
 from enc import encrypt_image
 from protocol import handshake
 
@@ -105,10 +105,11 @@ def stage_times(img, folder, repeats=5):
         key = timed("key exchange (once per connection)", exchange)
         Image.fromarray(img).save(path)
         timed("40-colour step (removed)", compress, path, path)
-        timed("embed watermark", Watermarking(path, path, WATERMARK).embed_watermark)
+        marked = timed("embed watermark", robust_watermark.embed, img, WATERMARK, key)
+        Image.fromarray(marked).save(path)
         blob = timed("encrypt", encrypt_image, Path(path).read_bytes(), key, 0)
         timed("decrypt", decrypt_image, blob, key, 0)
-        timed("check watermark", DetectAndRemove(path, WATERMARK).check_watermark)
+        timed("check watermark", robust_watermark.error_rate, marked, WATERMARK, key)
     return {name: statistics.median(values) for name, values in times.items()}
 
 

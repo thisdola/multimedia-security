@@ -103,8 +103,8 @@ def robust_extract(img, key=DEMO_KEY):
     return Watermarking.str_to_bin(robust_watermark.extract(img, len(WATERMARK), key))
 
 
-METHODS = {"LSB (in the app now)": (lsb_embed, lsb_extract),
-           "DWT-DCT (new)": (robust_embed, robust_extract)}
+METHODS = {"LSB (old)": (lsb_embed, lsb_extract),
+           "DWT-DCT (in the app)": (robust_embed, robust_extract)}
 
 
 def main():

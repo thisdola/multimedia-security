@@ -5,10 +5,12 @@ wavelet band carries one bit, and every bit is repeated in many blocks. The key 
 which block carries which bit and how each block is quantised.
 """
 import hashlib
+import hmac
 
 import numpy as np
 
-STEP = 48.0  # higher survives more but changes the picture more
+STEP = 64.0  # higher survives more but changes the picture more
+MAX_ERROR = 0.2  # a wrong key or no mark gives about 0.5 wrong bits
 COEFFICIENT = (1, 2)  # a low-to-middle frequency inside each block
 
 _n = np.arange(8)
@@ -59,3 +61,14 @@ def extract(img, length, key):
     vote = np.cos(2 * np.pi * (values - offset) / STEP)
     total = np.bincount(owner, weights=vote, minlength=length * 8)
     return np.packbits(total < 0).tobytes()
+
+
+def watermark_key(secret):
+    """A separate key for the watermark, derived from secret.key."""
+    return hmac.digest(secret, b"watermark", "sha256")
+
+
+def error_rate(img, payload, key):
+    """Share of the payload bits that read back wrong."""
+    found = np.frombuffer(extract(img, len(payload), key), dtype=np.uint8)
+    return float(np.unpackbits(found ^ np.frombuffer(payload, dtype=np.uint8)).mean())

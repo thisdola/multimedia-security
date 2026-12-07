@@ -1,5 +1,4 @@
 -r requirements.txt
-numpy
 opencv-python
 scikit-image
 scikit-learn
