@@ -17,7 +17,7 @@ from enc import encrypt_image
 from protocol import recv_msg
 from robust_watermark import watermark_key
 from server_enchanced import next_frame, prepare_image, serve_client
-from verify import check
+from verify import check, load
 
 SECRET = os.urandom(32)
 MARK_KEY = watermark_key(SECRET)
@@ -62,19 +62,24 @@ class PipelineTest(unittest.TestCase):
         return client_error, server_errors[0]
 
     def test_two_images_arrive_unchanged(self):
-        first = prepare_image(self.picture, MARK_KEY)
-        second = prepare_image(self.picture, MARK_KEY)
+        first = prepare_image(self.picture, SECRET)
+        second = prepare_image(self.picture, SECRET)
         error, _ = self.run_session(SECRET, [first, second])
         self.assertIsInstance(error, ConnectionError)
         saved = os.path.join(self.dir, "out", "filenameDec.png")
         with open(saved, "rb") as f:
             self.assertEqual(f.read(), second)
 
+        found, intact, _ = check(load(saved), SECRET)
+        self.assertTrue(found and intact.all())
+
         jpeg = os.path.join(self.dir, "resaved.jpg")
         with Image.open(saved) as picture:
             picture.save(jpeg, quality=90)
-        self.assertTrue(check(jpeg, SECRET)[0])
-        self.assertFalse(check(jpeg, os.urandom(32))[0])
+        found, intact, _ = check(load(jpeg), SECRET)
+        self.assertTrue(found)
+        self.assertFalse(intact.any())
+        self.assertFalse(check(load(jpeg), os.urandom(32))[0])
 
     def test_wrong_secret_gets_nothing(self):
         client_error, server_error = self.run_session(os.urandom(32), [b"private"])

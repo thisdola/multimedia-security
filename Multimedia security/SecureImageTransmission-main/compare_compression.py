@@ -20,6 +20,7 @@ from skimage.metrics import peak_signal_noise_ratio, structural_similarity
 from sklearn.cluster import MiniBatchKMeans
 
 import robust_watermark
+import tamper_watermark
 from Watermarking import WATERMARK
 from dec import decrypt_image
 from enc import encrypt_image
@@ -106,7 +107,8 @@ def stage_times(img, folder, repeats=5):
         Image.fromarray(img).save(path)
         timed("40-colour step (removed)", compress, path, path)
         marked = timed("embed watermark", robust_watermark.embed, img, WATERMARK, key)
-        Image.fromarray(marked).save(path)
+        marked_twice = timed("embed tamper mark", tamper_watermark.embed, marked, key, 0)
+        Image.fromarray(marked_twice).save(path)
         blob = timed("encrypt", encrypt_image, Path(path).read_bytes(), key, 0)
         timed("decrypt", decrypt_image, blob, key, 0)
         timed("check watermark", robust_watermark.error_rate, marked, WATERMARK, key)

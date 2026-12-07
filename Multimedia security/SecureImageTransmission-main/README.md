@@ -25,17 +25,25 @@ Without an address, both use `127.0.0.1` (same computer). Port: `--port`, defaul
 
 ## Check a saved picture
 
-    python verify.py picture.jpg
+    python verify.py picture.png
 
-It says whether the picture carries the watermark made with your `secret.key`. The mark
-survives JPEG, noise and blur, but not cropping or shifting. Finding it does **not** show
-that the picture is unedited.
+| Answer | Meaning |
+|---|---|
+| UNCHANGED | Exactly as your system saved it, with the capture time |
+| EDITED | Parts were changed; they are marked red in `picture.png.tamper.png` |
+| ALTERED | Your watermark is there, but the picture was re-saved, resized or cropped |
+| UNKNOWN | No watermark of yours found |
+
+![Edited picture with the changed area marked red](docs/tamper-example.png)
+
+Anyone who has `secret.key` can make a picture that passes.
 
 ## Security
 
 - Key: Diffie-Hellman (2048-bit), mixed with `secret.key`, so both sides prove who they are.
 - Encryption: AES-256-GCM, which rejects changed or replayed pictures.
-- Watermark: a keyed DWT-DCT mark in the brightness of the picture (`robust_watermark.py`).
+- Watermarks, both keyed: a DWT-DCT mark that survives re-saving (`robust_watermark.py`)
+  and a block checksum that locates edits (`tamper_watermark.py`).
 
 The server serves one client at a time.
 
@@ -46,6 +54,7 @@ The server serves one client at a time.
     python evaluate.py datasets/kodak
     python compare_compression.py datasets/kodak
     python tune_watermark.py datasets/kodak
+    python evaluate_tamper.py datasets/kodak
 
 The project plan is in `docs/PLAN.md`, the results in `docs/`.
 These commands use the 24 Kodak photos (https://r0k.us/graphics/kodak/) in `datasets/kodak`.

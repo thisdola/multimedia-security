@@ -1,32 +1,51 @@
-"""Check whether a picture carries this system's watermark: python verify.py picture.jpg"""
+"""Check a saved picture: python verify.py picture.png"""
 import argparse
+from datetime import datetime
 
 import numpy as np
 from PIL import Image
 
+import tamper_watermark
 from Watermarking import WATERMARK
 from protocol import load_secret
 from robust_watermark import MAX_ERROR, error_rate, watermark_key
 
 
-def check(path, secret):
-    """Return (found, share of wrong bits)."""
+def load(path):
     with Image.open(path) as picture:
-        img = np.array(picture.convert("RGB"))
-    wrong = error_rate(img, WATERMARK, watermark_key(secret))
-    return wrong <= MAX_ERROR, wrong
+        return np.array(picture.convert("RGB"))
+
+
+def check(img, secret):
+    """Return (robust mark found, grid of untouched blocks, capture time in ms or None)."""
+    found = error_rate(img, WATERMARK, watermark_key(secret)) <= MAX_ERROR
+    intact, taken = tamper_watermark.check(img, tamper_watermark.tamper_key(secret))
+    return found, intact, taken
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Check a saved picture for the watermark.")
+    parser = argparse.ArgumentParser(description="Check whether a saved picture is genuine.")
     parser.add_argument("picture")
     parser.add_argument("--secret", default="secret.key")
     args = parser.parse_args()
-    found, wrong = check(args.picture, load_secret(args.secret))
-    print(f"Watermark {'FOUND' if found else 'NOT found'} ({wrong:.0%} of bits wrong)")
-    if found:
-        print("This does not show that the picture is unedited.")
-    raise SystemExit(0 if found else 1)
+    img = load(args.picture)
+    found, intact, taken = check(img, load_secret(args.secret))
+
+    when = f"taken {datetime.fromtimestamp(taken / 1000):%Y-%m-%d %H:%M:%S}" if taken else ""
+    if intact.all():
+        print(f"UNCHANGED: genuine picture, {when}")
+        raise SystemExit(0)
+    if intact.any():
+        map_path = f"{args.picture}.tamper.png"
+        Image.fromarray(tamper_watermark.highlight(img, intact)).save(map_path)
+        print(f"EDITED: {(~intact).sum()} of {intact.size} blocks changed, picture {when}")
+        print(f"Changed areas are marked red in {map_path}")
+    elif found:
+        print("ALTERED: it carries your watermark, but was re-saved, resized or cropped,")
+        print("so the changed areas cannot be located.")
+    else:
+        print("UNKNOWN: no watermark of yours found.")
+    raise SystemExit(1)
 
 
 if __name__ == "__main__":
