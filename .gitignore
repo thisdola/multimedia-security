@@ -8,3 +8,4 @@ datasets/
 *.tamper.png
 !docs/*.png
 .venv/
+camera-address.txt

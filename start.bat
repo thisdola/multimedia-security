@@ -4,8 +4,12 @@ cd /d "%~dp0"
 fc /b requirements.txt .venv\requirements.txt >nul 2>&1
 if not errorlevel 1 goto run
 echo Installing the libraries. This takes a few minutes the first time.
-if not exist .venv\Scripts\python.exe python -m venv .venv
+if exist .venv\Scripts\python.exe goto install
+python -m venv .venv
+if not errorlevel 1 goto install
+py -m venv .venv
 if errorlevel 1 goto failed
+:install
 .venv\Scripts\python.exe -m pip install --quiet --only-binary=:all: -r requirements.txt
 if errorlevel 1 goto failed
 copy /y requirements.txt .venv\requirements.txt >nul
