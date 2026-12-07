@@ -4,6 +4,7 @@ import socket
 import struct
 import tempfile
 import threading
+import time
 import unittest
 
 import numpy as np
@@ -70,6 +71,30 @@ class PipelineTest(unittest.TestCase):
         self.assertIsInstance(client_error, (ValueError, ConnectionError))
         self.assertIsInstance(server_error, (ValueError, ConnectionError))
         self.assertFalse(os.path.exists(os.path.join(self.dir, "out")))
+
+    def test_slow_stranger_is_cut_off(self):
+        with socket.create_server(("127.0.0.1", 0)) as listener:
+            stranger = socket.create_connection(listener.getsockname())
+            conn, _ = listener.accept()
+        stop = threading.Event()
+
+        def drip():
+            try:
+                stranger.sendall(struct.pack(">I", 1000))
+                while not stop.wait(0.2):
+                    stranger.sendall(b"x")
+            except OSError:
+                pass
+
+        thread = threading.Thread(target=drip)
+        thread.start()
+        start = time.monotonic()
+        with conn, stranger:
+            with self.assertRaises(OSError):
+                serve_client(conn, SECRET, lambda: b"private", handshake_limit=2)
+            stop.set()
+            thread.join()
+        self.assertLess(time.monotonic() - start, 6)
 
     def test_changed_or_replayed_data_is_rejected(self):
         key = os.urandom(32)

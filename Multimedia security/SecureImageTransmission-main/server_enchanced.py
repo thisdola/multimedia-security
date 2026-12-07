@@ -2,6 +2,7 @@ import argparse
 import itertools
 import os
 import socket
+import threading
 import time
 from pathlib import Path
 
@@ -46,10 +47,16 @@ def prepare_image(path):
     return Path(path).read_bytes()
 
 
-def serve_client(conn, secret, next_image):
+def serve_client(conn, secret, next_image, handshake_limit=10):
     conn.settimeout(30)
-    with conn.makefile("rb") as reader:
-        key = handshake(conn, reader, secret, is_server=True)
+    # the socket timeout restarts with every byte, so the whole handshake needs its own limit
+    limit = threading.Timer(handshake_limit, conn.shutdown, [socket.SHUT_RDWR])
+    limit.start()
+    try:
+        with conn.makefile("rb") as reader:
+            key = handshake(conn, reader, secret, is_server=True)
+    finally:
+        limit.cancel()
     for number in itertools.count():
         send_msg(conn, encrypt_image(next_image(), key, number))
 

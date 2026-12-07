@@ -31,7 +31,7 @@ Describes the code as it is today.
 | T2 | Sits in the middle | Poses as either side | **Stopped.** The handshake fails without `secret.key` | |
 | T3 | Sits in the middle | Changes, replays or reorders pictures | **Stopped.** GCM tag and picture number; a new key per connection | |
 | T4 | Sits in the middle | Delays pictures, so old ones look live | **Not stopped** | No capture time in the picture |
-| T5 | Stranger on the network | Keeps the server busy so the viewer cannot connect | **Not stopped.** One client at a time, and the timeout restarts with every byte received (tested) | Needs a time limit for the whole handshake |
+| T5 | Stranger on the network | Keeps the server busy so the viewer cannot connect | **Partly stopped.** The whole handshake must finish within 10 s | One client at a time, so many repeated connections can still delay the viewer |
 | T6 | Stranger on the network | Floods it with handshakes (about 1 s of work each) | **Not stopped** | X25519 makes each one far cheaper |
 | T7 | Has a copy of `secret.key` | Watches the camera, or sends fake pictures to the viewer | **Not stopped** | One shared secret; no per-viewer keys, no way to revoke one |
 | T8 | Has a saved picture | Edits it and presents it as genuine | **Not stopped.** Nothing checks saved pictures | No signature, no tamper map |
@@ -54,5 +54,4 @@ only by the computer's own file permissions.
   the server keeps the private key, and anyone can check with the public key.
 - A signature breaks when a picture is re-saved as JPEG. The robust watermark covers that
   case, so the two work together.
-- T5 is a small fix that can be made at any time.
 - T4: put the capture time inside the signed data (milestone 7).
