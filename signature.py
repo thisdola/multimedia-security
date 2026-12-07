@@ -3,6 +3,7 @@
 The server keeps signing.key. Anyone with signing.pub can check a picture, but cannot sign one.
 """
 import base64
+import os
 import struct
 
 import numpy as np
@@ -13,7 +14,15 @@ from PIL import Image
 from PIL.PngImagePlugin import PngInfo
 
 
+def check_not_viewer_folder(private_path, public_path):
+    """A public key without its private key was copied here from the camera: never replace it."""
+    if os.path.exists(public_path) and not os.path.exists(private_path):
+        raise SystemExit(f"This folder has {public_path} but no {private_path}, so it looks like the viewer's.\n"
+                         f"Use viewer.bat here. (To make a new pair on purpose, delete {public_path} first.)")
+
+
 def create_keys(private_path, public_path):
+    check_not_viewer_folder(private_path, public_path)
     private = Ed25519PrivateKey.generate()
     with open(private_path, "xb") as f:
         f.write(private.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,

@@ -19,8 +19,8 @@ Both need Python and this folder (on GitHub: Code, then Download ZIP), on the sa
    private networks.
 2. Copy `secret.key` and `signing.pub` into the folder on the viewer computer, by USB stick or
    another safe route. Never send or commit `secret.key` or `signing.key`.
-3. **Viewer computer:** double-click `viewer.bat` and type the camera's address. It is
-   remembered; to change it, run `viewer.bat ADDRESS`.
+3. **Viewer computer:** double-click `viewer.bat` and type the camera's address. Next time,
+   press Enter to keep it or type a new one.
 
 Without the batch files (any system): `pip install -r requirements.txt`, then
 `python run.py camera` and `python run.py viewer ADDRESS`. The port is 5555.
@@ -38,9 +38,10 @@ and lists connections and problems. It is reachable only from that computer.
 
 ## Movement history
 
-The client keeps a picture in `Downloads/history` when something moves, at most one every
-5 seconds and 500 in all (the oldest are deleted). The dashboard lists them, and selecting
-one checks it. Each file is the signed original.
+The client keeps a picture in `Downloads/history` when something moves. While movement goes
+on it waits longer between pictures: 5 seconds at first, then up to 30. Pictures older than
+7 days, or beyond 2 GB, are deleted when new ones are saved. The dashboard lists them, and
+selecting one checks it. Each file is the signed original.
 
 `python client.py --motion 3` needs more of the picture to change (default 1 percent);
 `--motion 0` keeps nothing.

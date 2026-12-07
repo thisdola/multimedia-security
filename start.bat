@@ -1,6 +1,11 @@
 @echo off
 rem Double-click to run everything. The first run installs the libraries into .venv
 cd /d "%~dp0"
+if not exist .venv goto check
+rem a .venv copied from another computer cannot run, so build it again
+.venv\Scripts\python.exe -c "" >nul 2>&1
+if errorlevel 1 rmdir /s /q .venv
+:check
 fc /b requirements.txt .venv\requirements.txt >nul 2>&1
 if not errorlevel 1 goto run
 echo Installing the libraries. This takes a few minutes the first time.
