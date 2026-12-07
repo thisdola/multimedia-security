@@ -152,7 +152,7 @@ class PipelineTest(unittest.TestCase):
                 return "frame"
 
         self.assertEqual(next_frame(Camera([False, False, True])), "frame")
-        with self.assertRaises(SystemExit):
+        with self.assertRaises(OSError):
             next_frame(Camera([]), timeout=0.2)
 
         class DroppedCamera:

@@ -9,10 +9,9 @@ from cryptography.exceptions import InvalidTag
 from PIL import Image
 
 import events
-from Watermarking import WATERMARK
 from dec import decrypt_image
 from protocol import handshake, load_secret, recv_msg
-from robust_watermark import MAX_ERROR, error_rate, watermark_key
+from robust_watermark import MAX_ERROR, WATERMARK, error_rate, watermark_key
 from signature import check_signature, load_public
 
 
@@ -62,6 +61,16 @@ def receive_images(sock, secret, public_key, folder="Downloads", report=lambda k
             was_late = bool(late)
 
 
+def connect_once(address, secret, public_key, report, folder="Downloads"):
+    """One connection from start to end. Returns when it fails, so the caller can retry."""
+    try:
+        with socket.create_connection(address, timeout=60) as sock:
+            receive_images(sock, secret, public_key, folder, report)
+    except (OSError, ValueError, InvalidTag) as err:
+        print(f"[CLIENT] Disconnected: {err!r}. Retrying in 5s")
+        report("disconnected", f"Not connected: {str(err) or type(err).__name__}")
+
+
 def main():
     parser = argparse.ArgumentParser(description="Receive webcam pictures securely.")
     parser.add_argument("host", nargs="?", default="127.0.0.1", help="server address")
@@ -76,12 +85,7 @@ def main():
         events.record(os.path.join("Downloads", "events.db"), kind, message)
 
     while True:
-        try:
-            with socket.create_connection((args.host, args.port), timeout=60) as sock:
-                receive_images(sock, secret, public_key, report=report)
-        except (OSError, ValueError, InvalidTag) as err:
-            print(f"[CLIENT] Disconnected: {err!r}. Retrying in 5s")
-            report("disconnected", f"Not connected: {str(err) or type(err).__name__}")
+        connect_once((args.host, args.port), secret, public_key, report)
         time.sleep(5)
 
 

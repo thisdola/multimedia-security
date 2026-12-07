@@ -37,8 +37,8 @@ Describes the code as it is today.
 | T6 | Stranger on the network | Floods it with handshakes | **Partly stopped.** X25519 makes each one cheap | No limit on how often one address may connect |
 | T7 | Has a copy of `secret.key` | Watches the camera, or sends fake pictures to the viewer | Fake pictures **stopped**: the client requires the server's signature. Watching is **not stopped** | One shared secret; no per-viewer keys, no way to revoke one |
 | T8 | Has a saved picture | Edits it and presents it as genuine | **Stopped.** The signature fails for anyone checking with `signing.pub`. With `secret.key`, the changed blocks are marked (`tamper.md`) | Only as trustworthy as the way `signing.pub` was handed over |
-| T9 | Has any picture, or none | Passes a fake off as from this camera | **Stopped** for the signature, which needs `signing.key`. The watermarks alone can be made with `secret.key` | Trust the signature, not the watermark. Copying the robust mark onto a fake has not been tested |
-| T10 | Has a saved picture | Removes the watermark | **Partly stopped.** Survives JPEG, noise, blur and resizing (`watermarks.md`) | Cropping or shifting the picture loses it |
+| T9 | Has any picture, or none | Passes a fake off as from this camera | **Stopped** for the signature, which needs `signing.key`. **Not stopped** for the robust watermark: it can be copied from one genuine picture onto any other with no key and no visible change | Never treat the robust watermark as evidence |
+| T10 | Has a saved picture | Removes the watermark | **Partly stopped.** Survives JPEG, noise, blur and resizing (`watermarks.md`) | Cropping or shifting loses it. Anyone who knows the method can also overwrite it |
 
 `secret.key`, `signing.key`, `Downloads/` and `filename.png` are ordinary unencrypted
 files, protected only by the computer's own file permissions. Whoever copies `signing.key`
@@ -63,5 +63,6 @@ program on the viewer's computer can see the latest picture and the event log**.
 
 - **Signature:** the only proof of origin that works for outsiders. It breaks on any change.
 - **Tamper map:** shows where a picture was edited. For holders of `secret.key`.
-- **Robust watermark:** survives re-saving as JPEG, so it can still link an altered copy to
-  this system. It is a hint, not a proof.
+- **Robust watermark:** survives re-saving as JPEG, but is the same in every picture and
+  can be copied. It is not evidence. Making it proof would mean tying it to each picture's
+  content, which is not done.

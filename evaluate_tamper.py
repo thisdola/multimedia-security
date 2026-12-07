@@ -7,9 +7,8 @@ from PIL import Image
 from skimage.metrics import peak_signal_noise_ratio
 
 import tamper_watermark
-from Watermarking import WATERMARK
 from evaluate import DEMO_KEY, jpeg
-from robust_watermark import MAX_ERROR, error_rate, embed as robust_embed
+from robust_watermark import MAX_ERROR, WATERMARK, error_rate, embed as robust_embed
 
 BLOCK = tamper_watermark.BLOCK
 
