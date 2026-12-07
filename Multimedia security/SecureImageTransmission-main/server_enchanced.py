@@ -2,6 +2,7 @@ import argparse
 import itertools
 import os
 import socket
+import time
 from pathlib import Path
 
 from cryptography.exceptions import UnsupportedAlgorithm
@@ -21,15 +22,23 @@ def find_camera():
     return cameras[0]
 
 
-def capture(camera, path):
+def next_frame(cam, timeout=10):
+    """Wait for a new frame, so a black or old picture is never sent."""
+    deadline = time.monotonic() + timeout
+    while not cam.query_image():
+        if time.monotonic() > deadline:
+            raise SystemExit("Error: the camera sends no pictures")
+        time.sleep(0.05)
+    return cam.get_image()
+
+
+def start_camera(name, warm_up=2):
     import pygame.camera
-    import pygame.image
-    cam = pygame.camera.Camera(camera, (640, 480))
+    cam = pygame.camera.Camera(name, (640, 480))
     cam.start()
-    try:
-        pygame.image.save(cam.get_image(), path)
-    finally:
-        cam.stop()
+    next_frame(cam)
+    time.sleep(warm_up)  # the first frames are dark while the exposure adjusts
+    return cam
 
 
 def prepare_image(path):
@@ -60,10 +69,7 @@ def main():
         print(f"Created {args.secret}. Copy it to the client by a safe route (USB stick, scp).")
     secret = load_secret(args.secret)
     camera = find_camera()
-
-    def next_image():
-        capture(camera, "filename.png")
-        return prepare_image("filename.png")
+    import pygame.image
 
     # shortcut: one client at a time, add a thread per client if several must watch at once
     with socket.create_server((args.host, args.port)) as server:
@@ -71,11 +77,24 @@ def main():
         while True:
             conn, address = server.accept()
             print(f"[SERVER] Client connected: {address[0]}")
+            cam = None
+
+            def next_image():
+                nonlocal cam
+                # started here so that only an authenticated client turns the camera on
+                if cam is None:
+                    cam = start_camera(camera)
+                pygame.image.save(next_frame(cam), "filename.png")
+                return prepare_image("filename.png")
+
             with conn:
                 try:
                     serve_client(conn, secret, next_image)
                 except (OSError, ValueError, UnsupportedAlgorithm) as err:
                     print(f"[SERVER] Client dropped: {err!r}")
+                finally:
+                    if cam:
+                        cam.stop()
 
 
 if __name__ == "__main__":
