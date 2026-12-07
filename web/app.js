@@ -28,11 +28,11 @@ function ago(seconds) {
 }
 
 let paused = false;
-let shown = null;
+let shown;
 let logged = "";
 
-async function showPicture(taken) {
-  if (taken === shown) return;
+async function showPicture(received) {
+  if (received === shown) return;
   const response = await fetch("/latest.png");
   if (!response.ok) return;
   const old = $("live-image").src;
@@ -40,15 +40,14 @@ async function showPicture(taken) {
   if (old) URL.revokeObjectURL(old);
   $("live-image").hidden = false;
   $("empty").hidden = true;
-  shown = taken;
+  shown = received;
 }
 
 function showLive(picture) {
   if (!picture) return seal("live", "idle", "Waiting", "Nothing received.");
   if (!picture.genuine) return seal("live", "bad", "Not genuine", "The saved picture has no valid signature.");
-  const age = (Date.now() - picture.taken_ms) / 1000;
-  if (age > STALE_AFTER) {
-    return seal("live", "warn", "Not live", `Genuine, but taken ${ago(age)}. Check that the camera and client are running.`);
+  if (picture.age > STALE_AFTER) {
+    return seal("live", "warn", "Not live", `Genuine, but nothing new since ${ago(picture.age)}. Check that the camera and client are running.`);
   }
   seal("live", "good", "Genuine and live", `Taken ${clock(picture.taken_ms)}.`);
 }
@@ -75,7 +74,7 @@ async function refresh() {
     const status = await (await fetch("/api/status")).json();
     showEvents(status.events);
     if (!paused) {
-      if (status.picture) await showPicture(status.picture.taken_ms);
+      if (status.picture) await showPicture(status.picture.received);
       showLive(status.picture);
     }
   } catch {
@@ -94,8 +93,8 @@ $("pause").addEventListener("click", () => {
 const VERDICTS = {
   signed: (r) => ["good", "Genuine", `Unchanged since your camera took it, ${clock(r.taken_ms)}.`],
   edited: (r) => ["bad", "Edited", `${r.changed} of ${r.total} blocks were changed, shown in red. Taken ${clock(r.taken_ms)}.`],
-  altered: () => ["warn", "Altered", "It has your watermark, but was re-saved, resized or cropped. The changed areas cannot be shown."],
-  stripped: () => ["warn", "Signature missing", "The signature was removed, or someone who has secret.key made this picture."],
+  unproven: () => ["warn", "Cannot be verified", "It has your camera's watermark, but that can be copied onto any picture, so it proves nothing."],
+  stripped: () => ["warn", "Signature missing", "Re-saving in another program usually does this. Someone who has secret.key could also have made it."],
   unsigned: () => ["bad", "Not signed", "Changed after capture, or not from your camera."],
   unknown: () => ["bad", "Not recognised", "No signature or watermark from your camera was found."],
 };

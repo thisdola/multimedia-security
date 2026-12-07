@@ -7,6 +7,7 @@ import base64
 import io
 import json
 import os
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote
@@ -32,6 +33,11 @@ def png_data_url(img):
     return "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode()
 
 
+class Server(ThreadingHTTPServer):
+    # on Windows "reuse" lets a second dashboard take the same port without any error
+    allow_reuse_address = os.name != "nt"
+
+
 def make_server(port, folder, public, secret):
     latest = Path(folder) / "filenameDec.png"
     log = os.path.join(folder, "events.db")
@@ -47,6 +53,7 @@ def make_server(port, folder, public, secret):
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Cross-Origin-Resource-Policy", "same-origin")  # no embedding elsewhere
             self.send_header("Content-Security-Policy",
                              "default-src 'self'; img-src 'self' blob: data:; frame-ancestors 'none'")
             self.end_headers()
@@ -69,6 +76,7 @@ def make_server(port, folder, public, secret):
             if self.path not in ("/api/status", "/latest.png"):
                 return self.reply(404, {"error": "Not found"})
             try:
+                received = latest.stat().st_mtime
                 data = latest.read_bytes()
             except OSError:  # no picture yet, or being replaced right now
                 data = None
@@ -79,7 +87,9 @@ def make_server(port, folder, public, secret):
             picture = None
             if data is not None:
                 taken = check_signature(io.BytesIO(data), public)
-                picture = {"genuine": taken is not None, "taken_ms": taken}
+                # age since arrival uses this computer's clock only; the camera's may differ
+                picture = {"genuine": taken is not None, "taken_ms": taken,
+                           "received": received, "age": max(0, time.time() - received)}
             self.reply(200, {"picture": picture, "events": events.recent(log)})
 
         def do_POST(self):
@@ -113,7 +123,7 @@ def make_server(port, folder, public, secret):
         def log_message(self, *args):
             pass
 
-    return ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    return Server(("127.0.0.1", port), Handler)
 
 
 def main():
@@ -124,7 +134,12 @@ def main():
     parser.add_argument("--folder", default="Downloads")
     args = parser.parse_args()
     secret = load_secret(args.secret) if os.path.exists(args.secret) else None
-    with make_server(args.port, args.folder, load_public(args.public), secret) as server:
+    public = load_public(args.public)
+    try:
+        server = make_server(args.port, args.folder, public, secret)
+    except OSError as err:
+        raise SystemExit(f"Cannot use port {args.port} (is the dashboard already running?): {err}")
+    with server:
         print(f"Dashboard: http://127.0.0.1:{server.server_port}")
         server.serve_forever()
 

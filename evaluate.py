@@ -2,11 +2,9 @@
 
 Run `python evaluate.py datasets/kodak`, or without a folder for four sample photos.
 """
-import contextlib
 import io
 import os
 import sys
-import tempfile
 from pathlib import Path
 
 import cv2
@@ -16,8 +14,7 @@ from skimage import data
 from skimage.metrics import peak_signal_noise_ratio, structural_similarity
 
 import robust_watermark
-from Watermarking import Watermarking, WATERMARK
-from detect_and_remove import DetectAndRemove
+from robust_watermark import WATERMARK
 
 IMAGES = ["astronaut", "coffee", "chelsea", "rocket"]  # sample photos shipped with scikit-image
 
@@ -69,27 +66,27 @@ ATTACKS = {
 }
 
 
+def bits(payload):
+    return np.unpackbits(np.frombuffer(payload, dtype=np.uint8))
+
+
 def lsb_embed(img):
-    with tempfile.TemporaryDirectory() as folder:
-        path = os.path.join(folder, "image.png")
-        Image.fromarray(img).save(path)
-        with contextlib.redirect_stdout(io.StringIO()):
-            Watermarking(path, path, WATERMARK).embed_watermark()
-        with Image.open(path) as marked:
-            return np.array(marked)
+    """The app's first watermark, kept for comparison: lowest red bit of the first pixels."""
+    out = img.copy()
+    red = out[..., 0].reshape(-1)
+    mark = bits(WATERMARK)
+    red[: mark.size] = (red[: mark.size] & 0xFE) | mark
+    out[..., 0] = red.reshape(out.shape[:2])
+    return out
 
 
 def lsb_extract(img):
-    with tempfile.TemporaryDirectory() as folder:
-        path = os.path.join(folder, "image.png")
-        Image.fromarray(img).save(path)
-        return DetectAndRemove(path, WATERMARK).extract_bits()
+    return img[..., 0].reshape(-1)[: len(WATERMARK) * 8] & 1
 
 
 def bit_error_rate(found):
     """Share of wrong bits. 0 is perfect, about 0.5 means the mark is gone."""
-    expected = Watermarking.str_to_bin(WATERMARK)
-    return sum(a != b for a, b in zip(found, expected, strict=True)) / len(expected)
+    return float(np.mean(found != bits(WATERMARK)))
 
 
 DEMO_KEY = b"evaluation key, not a real secret"
@@ -100,7 +97,7 @@ def robust_embed(img):
 
 
 def robust_extract(img, key=DEMO_KEY):
-    return Watermarking.str_to_bin(robust_watermark.extract(img, len(WATERMARK), key))
+    return bits(robust_watermark.extract(img, len(WATERMARK), key))
 
 
 METHODS = {"LSB (old)": (lsb_embed, lsb_extract),

@@ -3,12 +3,16 @@
 The mark lives in the brightness of the picture. Each 8x8 block of the low-frequency
 wavelet band carries one bit, and every bit is repeated in many blocks. The key decides
 which block carries which bit and how each block is quantised.
+
+It is NOT proof of origin: the mark is the same in every picture, so it can be copied from one
+marked picture onto any other without the key. Only the signature proves origin.
 """
 import hashlib
 import hmac
 
 import numpy as np
 
+WATERMARK = b"SecureImageTransmission"  # public label, never anything private
 STEP = 64.0  # higher survives more but changes the picture more
 MAX_ERROR = 0.2  # a wrong key or no mark gives about 0.5 wrong bits
 COEFFICIENT = (1, 2)  # a low-to-middle frequency inside each block

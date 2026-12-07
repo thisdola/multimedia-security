@@ -7,7 +7,7 @@ from PIL import Image
 from skimage.metrics import peak_signal_noise_ratio, structural_similarity
 
 import robust_watermark
-from Watermarking import WATERMARK
+from robust_watermark import WATERMARK
 from evaluate import ATTACKS, DEMO_KEY, bit_error_rate, robust_embed, robust_extract
 
 STEPS = [16, 24, 32, 48, 64, 80, 96]

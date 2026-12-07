@@ -12,9 +12,8 @@ import numpy as np
 from PIL import Image
 
 import tamper_watermark
-from Watermarking import WATERMARK
 from protocol import load_secret
-from robust_watermark import MAX_ERROR, error_rate, watermark_key
+from robust_watermark import MAX_ERROR, WATERMARK, error_rate, watermark_key
 from signature import check_signature, exact_pixels, load_public
 
 
@@ -35,7 +34,7 @@ def examine(data, public, secret):
     """The verdict on a picture file, used by this command and by the dashboard.
 
     verdict: signed, unsigned (no secret.key to look further), stripped, unchanged,
-    edited, altered or unknown.
+    edited, unproven or unknown.
     """
     result = {"verdict": "unsigned", "taken_ms": None, "changed": 0, "total": 0, "map": None}
     if public:
@@ -58,7 +57,7 @@ def examine(data, public, secret):
         with Image.open(io.BytesIO(data)) as picture:
             result["map"] = tamper_watermark.highlight(np.array(picture.convert("RGB")), intact)
     else:
-        result["verdict"] = "altered" if found else "unknown"
+        result["verdict"] = "unproven" if found else "unknown"
     return result
 
 
@@ -77,7 +76,10 @@ def main():
     if public is None and secret is None:
         raise SystemExit(f"Need {args.public} or {args.secret} to check a picture")
 
-    result = examine(Path(args.picture).read_bytes(), public, secret)
+    try:
+        result = examine(Path(args.picture).read_bytes(), public, secret)
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+        raise SystemExit(f"Not a readable picture: {args.picture}")
     verdict = result["verdict"]
     if verdict == "signed":
         print(f"SIGNED: genuine and unchanged, {when(result['taken_ms'])}")
@@ -88,16 +90,17 @@ def main():
         print(f"UNCHANGED according to secret.key, {when(result['taken_ms'])}")
         raise SystemExit(0)
     if verdict == "stripped":
-        print("All block checksums are intact, so the signature was removed, or the picture")
-        print(f"was made by someone who has secret.key ({when(result['taken_ms'])}).")
+        print("The pixels look untouched but the signature is gone. Re-saving in another")
+        print("program usually does this. Someone who has secret.key could also have made it")
+        print(f"({when(result['taken_ms'])}).")
     elif verdict == "edited":
         map_path = f"{args.picture}.tamper.png"
         Image.fromarray(result["map"]).save(map_path)
         print(f"EDITED: {result['changed']} of {result['total']} blocks changed, picture {when(result['taken_ms'])}")
         print(f"Changed areas are marked red in {map_path}")
-    elif verdict == "altered":
-        print("ALTERED: it carries your watermark, but was re-saved, resized or cropped,")
-        print("so the changed areas cannot be located.")
+    elif verdict == "unproven":
+        print("UNPROVEN: it has your camera's watermark, perhaps after re-saving or resizing.")
+        print("That mark can be copied onto any picture, so it proves nothing.")
     elif verdict == "unknown":
         print("UNKNOWN: no watermark of yours found.")
     raise SystemExit(1)
