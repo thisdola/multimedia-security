@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Camera desk</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <h1>Camera desk</h1>
+    <p>See what your camera sends, and check whether a picture is genuine.</p>
+  </header>
+  <main>
+    <section class="live" aria-labelledby="live-title">
+      <div class="heading">
+        <h2 id="live-title">Latest picture</h2>
+        <button type="button" id="pause" aria-pressed="false">Pause updates</button>
+      </div>
+      <figure>
+        <div class="frame">
+          <p id="empty">No picture yet. Start <code>client.py</code> to receive pictures.</p>
+          <img id="live-image" alt="Latest picture from the camera" hidden>
+        </div>
+        <figcaption class="seal" id="live-seal" data-state="idle">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path></path></svg>
+          <div>
+            <strong id="live-verdict" role="status">Waiting</strong>
+            <span id="live-detail">Nothing received.</span>
+          </div>
+        </figcaption>
+      </figure>
+    </section>
+
+    <section class="check" aria-labelledby="check-title">
+      <h2 id="check-title">Check a picture</h2>
+      <label class="drop" id="drop">
+        <span>Choose a picture file, or drop it here</span>
+        <input type="file" id="file" accept="image/png,image/jpeg">
+      </label>
+      <figure id="result" hidden>
+        <div class="frame"><img id="result-image" alt=""></div>
+        <figcaption class="seal" id="result-seal" data-state="idle">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path></path></svg>
+          <div role="status">
+            <strong id="result-verdict"></strong>
+            <span id="result-detail"></span>
+          </div>
+        </figcaption>
+      </figure>
+    </section>
+
+    <section class="log" aria-labelledby="log-title">
+      <h2 id="log-title">What happened</h2>
+      <p id="no-events">Connections, problems and checks will be listed here.</p>
+      <ol id="events"></ol>
+    </section>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>

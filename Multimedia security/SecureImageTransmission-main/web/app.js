@@ -1,0 +1,156 @@
+"use strict";
+const STALE_AFTER = 10; // seconds
+const ICONS = {
+  good: "M4 12.5l5 5L20 6.5",
+  bad: "M6 6l12 12M18 6L6 18",
+  warn: "M12 4l9 16H3zM12 10v4M12 17v.5",
+  idle: "M12 3a9 9 0 100 18 9 9 0 000-18zM12 8v5l3 2",
+};
+const $ = (id) => document.getElementById(id);
+const clock = (ms) => new Date(ms).toLocaleString();
+
+// only touch the page when something differs, so screen readers hear changes once
+function setText(element, text) {
+  if (element.textContent !== text) element.textContent = text;
+}
+
+function seal(prefix, state, verdict, detail) {
+  $(prefix + "-seal").dataset.state = state;
+  $(prefix + "-seal").querySelector("path").setAttribute("d", ICONS[state]);
+  setText($(prefix + "-verdict"), verdict);
+  setText($(prefix + "-detail"), detail);
+}
+
+function ago(seconds) {
+  if (seconds < 90) return `${Math.max(0, Math.round(seconds))} seconds ago`;
+  if (seconds < 5400) return `${Math.round(seconds / 60)} minutes ago`;
+  return `${Math.round(seconds / 3600)} hours ago`;
+}
+
+let paused = false;
+let shown = null;
+let logged = "";
+
+async function showPicture(taken) {
+  if (taken === shown) return;
+  const response = await fetch("/latest.png");
+  if (!response.ok) return;
+  const old = $("live-image").src;
+  $("live-image").src = URL.createObjectURL(await response.blob());
+  if (old) URL.revokeObjectURL(old);
+  $("live-image").hidden = false;
+  $("empty").hidden = true;
+  shown = taken;
+}
+
+function showLive(picture) {
+  if (!picture) return seal("live", "idle", "Waiting", "Nothing received.");
+  if (!picture.genuine) return seal("live", "bad", "Not genuine", "The saved picture has no valid signature.");
+  const age = (Date.now() - picture.taken_ms) / 1000;
+  if (age > STALE_AFTER) {
+    return seal("live", "warn", "Not live", `Genuine, but taken ${ago(age)}. Check that the camera and client are running.`);
+  }
+  seal("live", "good", "Genuine and live", `Taken ${clock(picture.taken_ms)}.`);
+}
+
+function showEvents(events) {
+  const key = JSON.stringify(events);
+  if (key === logged) return;
+  logged = key;
+  $("no-events").hidden = events.length > 0;
+  $("events").replaceChildren(...events.map((event) => {
+    const item = document.createElement("li");
+    item.dataset.kind = event.kind;
+    const time = document.createElement("time");
+    time.textContent = clock(event.time * 1000);
+    const message = document.createElement("span");
+    message.textContent = event.message;
+    item.append(time, message);
+    return item;
+  }));
+}
+
+async function refresh() {
+  try {
+    const status = await (await fetch("/api/status")).json();
+    showEvents(status.events);
+    if (!paused) {
+      if (status.picture) await showPicture(status.picture.taken_ms);
+      showLive(status.picture);
+    }
+  } catch {
+    seal("live", "bad", "Dashboard stopped", "Start dashboard.py again, then reload this page.");
+  }
+  setTimeout(refresh, document.hidden ? 5000 : 1000);
+}
+
+$("pause").addEventListener("click", () => {
+  paused = !paused;
+  $("pause").setAttribute("aria-pressed", String(paused));
+  $("pause").textContent = paused ? "Resume updates" : "Pause updates";
+  if (paused) seal("live", "idle", "Paused", "The picture is not updating.");
+});
+
+const VERDICTS = {
+  signed: (r) => ["good", "Genuine", `Unchanged since your camera took it, ${clock(r.taken_ms)}.`],
+  edited: (r) => ["bad", "Edited", `${r.changed} of ${r.total} blocks were changed, shown in red. Taken ${clock(r.taken_ms)}.`],
+  altered: () => ["warn", "Altered", "It has your watermark, but was re-saved, resized or cropped. The changed areas cannot be shown."],
+  stripped: () => ["warn", "Signature missing", "The signature was removed, or someone who has secret.key made this picture."],
+  unsigned: () => ["bad", "Not signed", "Changed after capture, or not from your camera."],
+  unknown: () => ["bad", "Not recognised", "No signature or watermark from your camera was found."],
+};
+
+let latestCheck = 0;
+
+async function checkFile(file) {
+  if (!file) return;
+  const number = ++latestCheck;
+  $("result").hidden = false;
+  $("result-image").src = "";
+  $("result-image").alt = "";
+  seal("result", "idle", "Checking", file.name);
+  let view;
+  let picture = "";
+  try {
+    const response = await fetch("/api/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/octet-stream", "X-File-Name": encodeURIComponent(file.name) },
+      body: file,
+    });
+    const result = await response.json();
+    if (!response.ok) {
+      view = ["bad", "Could not check", result.error];
+    } else {
+      view = VERDICTS[result.verdict](result);
+      picture = result.map || await new Promise((done) => {
+        const reader = new FileReader();
+        reader.onload = () => done(reader.result);
+        reader.readAsDataURL(file);
+      });
+    }
+  } catch {
+    view = ["bad", "Could not check", "Choose a picture smaller than 10 MB, and make sure dashboard.py is running."];
+  }
+  if (number !== latestCheck) return; // a newer file was chosen meanwhile
+  if (picture) {
+    $("result-image").src = picture;
+    $("result-image").alt = `The checked picture, ${file.name}`;
+  }
+  $("result-image").parentElement.hidden = !picture;
+  seal("result", ...view);
+}
+
+$("file").addEventListener("change", () => {
+  checkFile($("file").files[0]);
+  $("file").value = ""; // so the same file can be checked again
+});
+for (const type of ["dragover", "dragleave", "drop"]) {
+  $("drop").addEventListener(type, (event) => {
+    event.preventDefault();
+    $("drop").classList.toggle("over", type === "dragover");
+    if (type === "drop") checkFile(event.dataTransfer.files[0]);
+  });
+}
+
+seal("live", "idle", "Waiting", "Nothing received.");
+refresh();

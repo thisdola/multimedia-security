@@ -1,0 +1,128 @@
+import http.client
+import io
+import json
+import os
+import tempfile
+import threading
+import time
+import unittest
+
+import numpy as np
+from PIL import Image
+from PIL.PngImagePlugin import PngInfo
+from skimage import data
+
+import events
+from client import replace_when_free
+from dashboard import MAX_UPLOAD, make_server
+from server_enchanced import prepare_image
+from signature import create_keys, load_private, load_public
+
+SECRET = os.urandom(32)
+UPLOAD = {"Content-Type": "application/octet-stream"}
+
+
+class DashboardTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = tmp.name
+        create_keys(self.path("signing.key"), self.path("signing.pub"))
+        Image.fromarray(data.astronaut()).save(self.path("raw.png"))
+        self.genuine = prepare_image(self.path("raw.png"), SECRET, load_private(self.path("signing.key")))
+        self.server = make_server(0, self.dir, load_public(self.path("signing.pub")), SECRET)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+
+    def path(self, name):
+        return os.path.join(self.dir, name)
+
+    def request(self, method, url, body=None, headers=None):
+        connection = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=10)
+        self.addCleanup(connection.close)
+        connection.request(method, url, body, headers or {})
+        response = connection.getresponse()
+        payload = response.read()
+        if response.headers["Content-Type"] == "application/json":
+            payload = json.loads(payload)
+        return response.status, payload
+
+    def test_live_picture(self):
+        self.assertIsNone(self.request("GET", "/api/status")[1]["picture"])
+        with open(self.path("filenameDec.png"), "wb") as f:
+            f.write(self.genuine)
+        self.assertTrue(self.request("GET", "/api/status")[1]["picture"]["genuine"])
+        self.assertEqual(self.request("GET", "/latest.png")[1], self.genuine)
+
+    def test_pages_are_served(self):
+        for url in ["/", "/app.js", "/style.css"]:
+            self.assertEqual(self.request("GET", url)[0], 200)
+        self.assertEqual(self.request("GET", "/../secret.key")[0], 404)
+        self.assertEqual(self.request("GET", "/signing.key")[0], 404)
+
+    def test_check_genuine_and_edited(self):
+        status, result = self.request("POST", "/api/verify", self.genuine, UPLOAD)
+        self.assertEqual((status, result["verdict"]), (200, "signed"))
+
+        with Image.open(io.BytesIO(self.genuine)) as picture:
+            img, info = np.array(picture), PngInfo()
+            for name, value in picture.text.items():
+                info.add_text(name, value)
+        img[40:90, 40:90] = 0
+        edited = io.BytesIO()
+        Image.fromarray(img).save(edited, "PNG", pnginfo=info)
+        _, result = self.request("POST", "/api/verify", edited.getvalue(), UPLOAD)
+        self.assertEqual(result["verdict"], "edited")
+        self.assertTrue(result["map"].startswith("data:image/png;base64,"))
+        self.assertIn("edited", self.request("GET", "/api/status")[1]["events"][0]["message"])
+
+    def test_bad_requests_are_refused(self):
+        tiny = io.BytesIO()
+        Image.new("RGB", (8, 8)).save(tiny, "PNG")
+        self.assertEqual(self.request("POST", "/api/verify", tiny.getvalue(), UPLOAD)[1]["verdict"], "unknown")
+        self.assertEqual(self.request("POST", "/api/verify", b"not a picture", UPLOAD)[0], 400)
+        self.assertEqual(self.request("POST", "/api/verify", self.genuine[:100], UPLOAD)[0], 400)
+        self.assertEqual(self.request("POST", "/api/verify", self.genuine, {"Content-Type": "text/plain"})[0], 415)
+        too_long = {**UPLOAD, "Content-Length": str(MAX_UPLOAD + 1)}
+        self.assertEqual(self.request("POST", "/api/verify", None, too_long)[0], 413)
+        self.assertEqual(self.request("GET", "/api/status", headers={"Host": "evil.example"})[0], 403)
+
+
+class EventTest(unittest.TestCase):
+    def test_repeats_are_skipped_and_the_log_stays_small(self):
+        with tempfile.TemporaryDirectory() as folder:
+            log = os.path.join(folder, "new", "events.db")
+            for _ in range(3):
+                events.record(log, "disconnected", "refused")
+            self.assertEqual(len(events.recent(log)), 1)
+            for number in range(events.KEEP + 20):
+                events.record(log, "checked", str(number))
+            kept = events.recent(log, limit=10_000)
+            self.assertEqual(len(kept), events.KEEP)
+            self.assertEqual(kept[0]["message"], str(events.KEEP + 19))
+
+
+class ReplaceTest(unittest.TestCase):
+    def test_picture_being_read_is_replaced_afterwards(self):
+        with tempfile.TemporaryDirectory() as folder:
+            old, new = os.path.join(folder, "old"), os.path.join(folder, "new")
+            for path in (old, new):
+                with open(path, "w") as f:
+                    f.write(os.path.basename(path))
+            reader = open(old)  # on Windows this blocks the replace until closed
+
+            def close_later():
+                time.sleep(0.3)
+                reader.close()
+
+            thread = threading.Thread(target=close_later)
+            thread.start()
+            replace_when_free(new, old)
+            thread.join()
+            with open(old) as f:
+                self.assertEqual(f.read(), "new")
+
+
+if __name__ == "__main__":
+    unittest.main()
