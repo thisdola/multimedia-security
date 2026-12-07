@@ -4,7 +4,13 @@ The server takes a webcam picture, hides a watermark in it,
 encrypts it and sends it to the client. The client decrypts it, checks the watermark
 and saves it to `Downloads/filenameDec.png`.
 
-## Run
+## Quick start (Windows, one computer with a webcam)
+
+Double-click `start.bat`. The first time it installs the libraries into `.venv`, then it
+starts everything and opens the dashboard. The camera stays on until you close the window
+or press Ctrl+C. You need Python installed.
+
+## Two computers
 
 Install on both computers:
 
