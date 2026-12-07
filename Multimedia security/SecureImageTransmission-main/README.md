@@ -23,6 +23,17 @@ Install on both computers:
 
 Without an address, both use `127.0.0.1` (same computer). Port: `--port`, default 5555.
 
+## Dashboard
+
+On the client computer, while `client.py` is running, start in a second terminal:
+
+    python dashboard.py
+
+Then open http://127.0.0.1:8000. It shows the latest picture, checks files you drop on it,
+and lists connections and problems. It is reachable only from that computer.
+
+![Dashboard](docs/dashboard.png)
+
 ## Check a saved picture
 
     python verify.py picture.png

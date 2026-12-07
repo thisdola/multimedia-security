@@ -47,6 +47,12 @@ can sign anything, and past capture times cannot then be trusted either.
 The signature covers pixels and capture time, not other PNG settings (such as colour
 profile) that can change how a viewer renders the picture.
 
+## Dashboard
+
+It listens on `127.0.0.1` only, refuses requests addressed to any other host name, accepts
+uploads only from its own page, and limits their size. It has no password, so **any user or
+program on the viewer's computer can see the latest picture and the event log**.
+
 ## Out of scope
 
 - Malware or another user with access to either computer.

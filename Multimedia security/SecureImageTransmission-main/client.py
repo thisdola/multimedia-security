@@ -8,11 +8,22 @@ import numpy as np
 from cryptography.exceptions import InvalidTag
 from PIL import Image
 
+import events
 from Watermarking import WATERMARK
 from dec import decrypt_image
 from protocol import handshake, load_secret, recv_msg
 from robust_watermark import MAX_ERROR, error_rate, watermark_key
 from signature import check_signature, load_public
+
+
+def replace_when_free(source, target, tries=40):
+    """Windows refuses to replace a file while the dashboard is reading it, so try again."""
+    for _ in range(tries - 1):
+        try:
+            return os.replace(source, target)
+        except PermissionError:
+            time.sleep(0.05)
+    os.replace(source, target)
 
 
 def save_checked(data, folder, key, public_key):
@@ -30,20 +41,25 @@ def save_checked(data, folder, key, public_key):
     if taken_ms is None:
         os.remove(incoming)
         raise ValueError("signature check failed")
-    os.replace(incoming, os.path.join(folder, "filenameDec.png"))
+    replace_when_free(incoming, os.path.join(folder, "filenameDec.png"))
     return taken_ms
 
 
-def receive_images(sock, secret, public_key, folder="Downloads"):
+def receive_images(sock, secret, public_key, folder="Downloads", report=lambda kind, message: None):
     with sock.makefile("rb") as reader:
         key = handshake(sock, reader, secret, is_server=False)
         mark_key = watermark_key(secret)
+        report("connected", "Connected to the camera")
+        was_late = False
         for number in itertools.count():
             data = decrypt_image(recv_msg(reader), key, number)
             age = time.time() - save_checked(data, folder, mark_key, public_key) / 1000
             # only a warning: the two computers' clocks may differ
             late = f" WARNING: taken {age:.0f} s ago" if age > 30 else ""
             print(f"[CLIENT] Image {number + 1} saved{late}")
+            if late and not was_late:
+                report("late", "Pictures are arriving more than 30 s after they were taken")
+            was_late = bool(late)
 
 
 def main():
@@ -56,12 +72,16 @@ def main():
     secret = load_secret(args.secret)
     public_key = load_public(args.public)
 
+    def report(kind, message):
+        events.record(os.path.join("Downloads", "events.db"), kind, message)
+
     while True:
         try:
             with socket.create_connection((args.host, args.port), timeout=60) as sock:
-                receive_images(sock, secret, public_key)
+                receive_images(sock, secret, public_key, report=report)
         except (OSError, ValueError, InvalidTag) as err:
             print(f"[CLIENT] Disconnected: {err!r}. Retrying in 5s")
+            report("disconnected", f"Not connected: {str(err) or type(err).__name__}")
         time.sleep(5)
 
 
