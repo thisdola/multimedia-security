@@ -6,6 +6,9 @@
 
 from PIL import Image
 
+# Hidden in every picture, so it must never be a key or anything else private.
+WATERMARK = b"SecureImageTransmission"
+
 class Watermarking:
     def __init__(self, image_path, output_path, watermark_text):
         self.image_path = image_path

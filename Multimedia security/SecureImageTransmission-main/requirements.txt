@@ -1,0 +1,6 @@
+cryptography
+numpy
+opencv-python
+Pillow
+pygame-ce
+scikit-learn
