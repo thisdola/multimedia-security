@@ -26,7 +26,7 @@ class DetectAndRemove:
         chars = [chr(int(b[i:i+8], 2)) for i in range(0, len(b), 8)]
         return ''.join(chars)
 
-    def check_watermark(self):
+    def extract_bits(self):
         self.load_image()
         binary_watermark = self.str_to_bin(self.watermark_text)
         extracted_watermark = ''
@@ -46,6 +46,11 @@ class DetectAndRemove:
             if len(extracted_watermark) >= len(binary_watermark):
                 break
 
+        return extracted_watermark
+
+    def check_watermark(self):
+        extracted_watermark = self.extract_bits()
+        binary_watermark = self.str_to_bin(self.watermark_text)
         extracted_text = self.bin_to_str(extracted_watermark)
         print(f"Extracted watermark: {extracted_text!r}")
         return extracted_watermark == binary_watermark

@@ -1,6 +1,5 @@
-cryptography
+# capped: newer releases will drop the finite-field Diffie-Hellman used in DH.py
+cryptography<52
 numpy
-opencv-python
 Pillow
 pygame-ce
-scikit-learn
