@@ -31,6 +31,10 @@ Without an address, both use `127.0.0.1` (same computer). Port: `--port`, defaul
 
 The server serves one client at a time.
 
-## Test
+## Test and evaluate
 
+    pip install -r requirements-eval.txt
     python -m unittest
+    python evaluate.py
+
+The project plan is in `docs/PLAN.md`, the results in `docs/baseline.md`.
