@@ -35,8 +35,8 @@ The server serves one client at a time.
 
     pip install -r requirements-eval.txt
     python -m unittest
-    python evaluate.py
+    python evaluate.py datasets/kodak
     python compare_compression.py datasets/kodak
 
 The project plan is in `docs/PLAN.md`, the results in `docs/`.
-The second command needs the 24 Kodak photos (https://r0k.us/graphics/kodak/) in `datasets/kodak`.
+Both commands use the 24 Kodak photos (https://r0k.us/graphics/kodak/) in `datasets/kodak`.

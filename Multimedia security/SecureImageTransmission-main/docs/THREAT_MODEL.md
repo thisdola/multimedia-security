@@ -36,7 +36,7 @@ Describes the code as it is today.
 | T7 | Has a copy of `secret.key` | Watches the camera, or sends fake pictures to the viewer | **Not stopped** | One shared secret; no per-viewer keys, no way to revoke one |
 | T8 | Has a saved picture | Edits it and presents it as genuine | **Not stopped.** Nothing checks saved pictures | No signature, no tamper map |
 | T9 | Has any picture, or none | Puts our watermark on a fake picture | **Not stopped.** The label and method are public | The watermark must depend on a key |
-| T10 | Has a saved picture | Removes the watermark | **Not stopped.** JPEG, resizing or noise destroys it (`baseline.md`) | Needs a robust watermark |
+| T10 | Has a saved picture | Removes the watermark | **Not stopped.** JPEG, resizing or noise destroys it (`watermarks.md`) | `robust_watermark.py` survives these but is not used by the app yet |
 
 `secret.key`, `Downloads/` and `filename.png` are ordinary unencrypted files, protected
 only by the computer's own file permissions.
