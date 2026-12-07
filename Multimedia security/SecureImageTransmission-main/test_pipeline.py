@@ -16,8 +16,9 @@ from dec import decrypt_image
 from enc import encrypt_image
 from protocol import recv_msg
 from robust_watermark import watermark_key
+from signature import check_signature, create_keys, load_private, load_public
 from server_enchanced import next_frame, prepare_image, serve_client
-from verify import check, load
+from verify import check
 
 SECRET = os.urandom(32)
 MARK_KEY = watermark_key(SECRET)
@@ -28,6 +29,9 @@ class PipelineTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.dir = tmp.name
+        create_keys(os.path.join(self.dir, "signing.key"), os.path.join(self.dir, "signing.pub"))
+        self.signing = load_private(os.path.join(self.dir, "signing.key"))
+        self.public = load_public(os.path.join(self.dir, "signing.pub"))
         self.picture = os.path.join(self.dir, "picture.png")
         pixels = np.random.default_rng(1).integers(0, 256, (256, 320, 3), dtype=np.uint8)
         Image.fromarray(pixels).save(self.picture)
@@ -55,31 +59,40 @@ class PipelineTest(unittest.TestCase):
         thread.start()
         with client_sock:
             try:
-                receive_images(client_sock, client_secret, os.path.join(self.dir, "out"))
+                receive_images(client_sock, client_secret, self.public, os.path.join(self.dir, "out"))
             except (OSError, ValueError) as err:
                 client_error = err
         thread.join()
         return client_error, server_errors[0]
 
     def test_two_images_arrive_unchanged(self):
-        first = prepare_image(self.picture, SECRET)
-        second = prepare_image(self.picture, SECRET)
+        first = prepare_image(self.picture, SECRET, self.signing)
+        second = prepare_image(self.picture, SECRET, self.signing)
         error, _ = self.run_session(SECRET, [first, second])
         self.assertIsInstance(error, ConnectionError)
         saved = os.path.join(self.dir, "out", "filenameDec.png")
         with open(saved, "rb") as f:
             self.assertEqual(f.read(), second)
 
-        found, intact, _ = check(load(saved), SECRET)
+        self.assertIsNotNone(check_signature(saved, self.public))
+        found, intact, _ = check(saved, SECRET)
         self.assertTrue(found and intact.all())
 
         jpeg = os.path.join(self.dir, "resaved.jpg")
         with Image.open(saved) as picture:
             picture.save(jpeg, quality=90)
-        found, intact, _ = check(load(jpeg), SECRET)
+        found, intact, _ = check(jpeg, SECRET)
         self.assertTrue(found)
         self.assertFalse(intact.any())
-        self.assertFalse(check(load(jpeg), os.urandom(32))[0])
+        self.assertFalse(check(jpeg, os.urandom(32))[0])
+        self.assertIsNone(check_signature(jpeg, self.public))
+
+    def test_fake_server_with_the_secret_but_no_signing_key_is_refused(self):
+        create_keys(os.path.join(self.dir, "fake.key"), os.path.join(self.dir, "fake.pub"))
+        fake = load_private(os.path.join(self.dir, "fake.key"))
+        error, _ = self.run_session(SECRET, [prepare_image(self.picture, SECRET, fake)])
+        self.assertIn("signature", str(error))
+        self.assertEqual(os.listdir(os.path.join(self.dir, "out")), [])
 
     def test_wrong_secret_gets_nothing(self):
         client_error, server_error = self.run_session(os.urandom(32), [b"private"])
@@ -124,7 +137,7 @@ class PipelineTest(unittest.TestCase):
         Image.new("RGB", (320, 256)).save(data, "PNG")
         folder = os.path.join(self.dir, "out")
         with self.assertRaises(ValueError):
-            save_checked(data.getvalue(), folder, MARK_KEY)
+            save_checked(data.getvalue(), folder, MARK_KEY, self.public)
         self.assertEqual(os.listdir(folder), [])
 
     def test_camera_is_waited_for(self):

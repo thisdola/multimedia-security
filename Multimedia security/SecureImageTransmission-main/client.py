@@ -5,17 +5,18 @@ import socket
 import time
 
 import numpy as np
-from cryptography.exceptions import InvalidTag, UnsupportedAlgorithm
+from cryptography.exceptions import InvalidTag
 from PIL import Image
 
 from Watermarking import WATERMARK
 from dec import decrypt_image
 from protocol import handshake, load_secret, recv_msg
 from robust_watermark import MAX_ERROR, error_rate, watermark_key
+from signature import check_signature, load_public
 
 
-def save_checked(data, folder, key):
-    """Keep the picture only if its watermark is right."""
+def save_checked(data, folder, key, public_key):
+    """Keep the picture only if its watermark and signature are right. Returns the capture time."""
     os.makedirs(folder, exist_ok=True)
     incoming = os.path.join(folder, "incoming.png")
     with open(incoming, "wb") as f:
@@ -25,16 +26,24 @@ def save_checked(data, folder, key):
     if error_rate(img, WATERMARK, key) > MAX_ERROR:
         os.remove(incoming)
         raise ValueError("watermark check failed")
+    taken_ms = check_signature(incoming, public_key)
+    if taken_ms is None:
+        os.remove(incoming)
+        raise ValueError("signature check failed")
     os.replace(incoming, os.path.join(folder, "filenameDec.png"))
+    return taken_ms
 
 
-def receive_images(sock, secret, folder="Downloads"):
+def receive_images(sock, secret, public_key, folder="Downloads"):
     with sock.makefile("rb") as reader:
         key = handshake(sock, reader, secret, is_server=False)
         mark_key = watermark_key(secret)
         for number in itertools.count():
-            save_checked(decrypt_image(recv_msg(reader), key, number), folder, mark_key)
-            print(f"[CLIENT] Image {number + 1} saved")
+            data = decrypt_image(recv_msg(reader), key, number)
+            age = time.time() - save_checked(data, folder, mark_key, public_key) / 1000
+            # only a warning: the two computers' clocks may differ
+            late = f" WARNING: taken {age:.0f} s ago" if age > 30 else ""
+            print(f"[CLIENT] Image {number + 1} saved{late}")
 
 
 def main():
@@ -42,14 +51,16 @@ def main():
     parser.add_argument("host", nargs="?", default="127.0.0.1", help="server address")
     parser.add_argument("--port", type=int, default=5555)
     parser.add_argument("--secret", default="secret.key")
+    parser.add_argument("--public", default="signing.pub")
     args = parser.parse_args()
     secret = load_secret(args.secret)
+    public_key = load_public(args.public)
 
     while True:
         try:
             with socket.create_connection((args.host, args.port), timeout=60) as sock:
-                receive_images(sock, secret)
-        except (OSError, ValueError, InvalidTag, UnsupportedAlgorithm) as err:
+                receive_images(sock, secret, public_key)
+        except (OSError, ValueError, InvalidTag) as err:
             print(f"[CLIENT] Disconnected: {err!r}. Retrying in 5s")
         time.sleep(5)
 

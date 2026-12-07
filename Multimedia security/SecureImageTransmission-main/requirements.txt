@@ -1,5 +1,4 @@
-# capped: newer releases will drop the finite-field Diffie-Hellman used in DH.py
-cryptography<52
+cryptography
 numpy
 Pillow
 pygame-ce

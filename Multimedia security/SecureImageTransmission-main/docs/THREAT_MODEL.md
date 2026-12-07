@@ -9,13 +9,15 @@ Describes the code as it is today.
 | Pictures in transit | Only the viewer sees them, and they arrive unchanged |
 | The camera | Only someone allowed can turn it on and watch |
 | Saved pictures | It should be possible to tell if one is genuine (the project goal) |
-| `secret.key` | Whoever has it can watch the camera or pose as it |
+| `secret.key` | Whoever has it can watch the camera |
+| `signing.key` | Whoever has it can make pictures that pass as genuine |
 | Availability | The viewer can get pictures when they want them |
 
 ## Assumptions
 
 - The server and client computers are not compromised.
-- `secret.key` is 32 random bytes made by the server and copied by a safe route.
+- `secret.key` is 32 random bytes made by the server. It and `signing.pub` are copied
+  by a safe route.
 - The attacker can read this source code. Nothing relies on the code being hidden.
 
 ## Data flow
@@ -30,16 +32,20 @@ Describes the code as it is today.
 | T1 | Listens on the network | Reads pictures | **Stopped.** AES-256-GCM. A new Diffie-Hellman key per connection, so a `secret.key` stolen later does not open recorded traffic | Picture sizes and timing are visible |
 | T2 | Sits in the middle | Poses as either side | **Stopped.** The handshake fails without `secret.key` | |
 | T3 | Sits in the middle | Changes, replays or reorders pictures | **Stopped.** GCM tag and picture number; a new key per connection | |
-| T4 | Sits in the middle | Delays pictures, so old ones look live | **Not stopped** | No capture time in the picture |
+| T4 | Sits in the middle | Delays pictures, so old ones look live | **Visible.** The capture time is signed, and the client warns when a picture is over 30 s old | A warning only, and it needs both clocks to be right |
 | T5 | Stranger on the network | Keeps the server busy so the viewer cannot connect | **Partly stopped.** The whole handshake must finish within 10 s | One client at a time, so many repeated connections can still delay the viewer |
-| T6 | Stranger on the network | Floods it with handshakes (about 1 s of work each) | **Not stopped** | X25519 makes each one far cheaper |
-| T7 | Has a copy of `secret.key` | Watches the camera, or sends fake pictures to the viewer | **Not stopped** | One shared secret; no per-viewer keys, no way to revoke one |
-| T8 | Has a saved picture | Edits it and presents it as genuine | **Stopped** against anyone without `secret.key`: `verify.py` marks the changed blocks (`tamper.md`) | Checking needs `secret.key`, which also allows forging. No proof for outsiders |
-| T9 | Has any picture, or none | Puts our watermark on a fake picture | **Mostly stopped.** Placing the mark needs `secret.key` | Anyone with `secret.key` can. Copying the mark from a real picture onto a fake one has not been tested |
+| T6 | Stranger on the network | Floods it with handshakes | **Partly stopped.** X25519 makes each one cheap | No limit on how often one address may connect |
+| T7 | Has a copy of `secret.key` | Watches the camera, or sends fake pictures to the viewer | Fake pictures **stopped**: the client requires the server's signature. Watching is **not stopped** | One shared secret; no per-viewer keys, no way to revoke one |
+| T8 | Has a saved picture | Edits it and presents it as genuine | **Stopped.** The signature fails for anyone checking with `signing.pub`. With `secret.key`, the changed blocks are marked (`tamper.md`) | Only as trustworthy as the way `signing.pub` was handed over |
+| T9 | Has any picture, or none | Passes a fake off as from this camera | **Stopped** for the signature, which needs `signing.key`. The watermarks alone can be made with `secret.key` | Trust the signature, not the watermark. Copying the robust mark onto a fake has not been tested |
 | T10 | Has a saved picture | Removes the watermark | **Partly stopped.** Survives JPEG, noise, blur and resizing (`watermarks.md`) | Cropping or shifting the picture loses it |
 
-`secret.key`, `Downloads/` and `filename.png` are ordinary unencrypted files, protected
-only by the computer's own file permissions.
+`secret.key`, `signing.key`, `Downloads/` and `filename.png` are ordinary unencrypted
+files, protected only by the computer's own file permissions. Whoever copies `signing.key`
+can sign anything, and past capture times cannot then be trusted either.
+
+The signature covers pixels and capture time, not other PNG settings (such as colour
+profile) that can change how a viewer renders the picture.
 
 ## Out of scope
 
@@ -47,12 +53,9 @@ only by the computer's own file permissions.
 - Faking what is in front of the camera, or replacing the camera.
 - Cutting the network.
 
-## What this changes in the plan
+## Which check to trust
 
-- **A watermark alone cannot prove a picture is genuine** (T8, T9). Marks are placed with
-  a secret key, including the tamper map. The proof of origin is the
-  signature (milestone 7):
-  the server keeps the private key, and anyone can check with the public key.
-- A signature breaks when a picture is re-saved as JPEG. The robust watermark covers that
-  case, so the two work together.
-- T4: put the capture time inside the signed data (milestone 7).
+- **Signature:** the only proof of origin that works for outsiders. It breaks on any change.
+- **Tamper map:** shows where a picture was edited. For holders of `secret.key`.
+- **Robust watermark:** survives re-saving as JPEG, so it can still link an altered copy to
+  this system. It is a hint, not a proof.

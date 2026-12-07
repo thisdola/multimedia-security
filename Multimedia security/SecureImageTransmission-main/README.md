@@ -14,9 +14,9 @@ Install on both computers:
 
        python server_enchanced.py 192.168.1.103
 
-   The first run creates `secret.key`.
-2. Copy `secret.key` to this folder on the client by a safe route (USB stick, `scp`).
-   Anyone who has this file can receive the pictures. Never commit it.
+   The first run creates `secret.key`, `signing.key` and `signing.pub`.
+2. Copy `secret.key` and `signing.pub` to this folder on the client by a safe route
+   (USB stick, `scp`). Never commit `secret.key` or `signing.key`.
 3. On the client:
 
        python client.py 192.168.1.103
@@ -27,20 +27,29 @@ Without an address, both use `127.0.0.1` (same computer). Port: `--port`, defaul
 
     python verify.py picture.png
 
+**Anyone** with `signing.pub` can check that a picture is genuine, and cannot forge one.
+Give them the picture file and `signing.pub`:
+
 | Answer | Meaning |
 |---|---|
-| UNCHANGED | Exactly as your system saved it, with the capture time |
+| SIGNED | Genuine and unchanged since this camera took it, with the capture time |
+| NOT SIGNED | Changed or re-saved after capture, or not from this camera |
+
+If you also have `secret.key`, a picture that is not signed is examined further:
+
+| Answer | Meaning |
+|---|---|
 | EDITED | Parts were changed; they are marked red in `picture.png.tamper.png` |
 | ALTERED | Your watermark is there, but the picture was re-saved, resized or cropped |
 | UNKNOWN | No watermark of yours found |
 
 ![Edited picture with the changed area marked red](docs/tamper-example.png)
 
-Anyone who has `secret.key` can make a picture that passes.
-
 ## Security
 
-- Key: Diffie-Hellman (2048-bit), mixed with `secret.key`, so both sides prove who they are.
+- Key: Diffie-Hellman on X25519, mixed with `secret.key`, so both sides prove who they are.
+- Signature: Ed25519 over the pixels and capture time (`signature.py`). The client
+  refuses pictures without a valid one.
 - Encryption: AES-256-GCM, which rejects changed or replayed pictures.
 - Watermarks, both keyed: a DWT-DCT mark that survives re-saving (`robust_watermark.py`)
   and a block checksum that locates edits (`tamper_watermark.py`).

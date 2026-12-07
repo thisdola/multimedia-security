@@ -13,5 +13,5 @@ A personal project with no deadline. Do the milestones in order.
 | 4 | Robust watermark (DWT-DCT), positions chosen by a secret key | Mark readable after JPEG 70 | done: `robust_watermark.py` |
 | 5 | Tune strength: picture quality against survival | Results compared with LSB | done: strength 64, used by the app, see `tuning.md` |
 | 6 | Fragile block watermark (keyed) and tamper map | Edited area is highlighted; detection and false-alarm rates measured | done: `tamper_watermark.py`, see `tamper.md` |
-| 7 | Ed25519 signature over picture and capture time, key exchange moved to X25519 | A saved picture can be verified on another computer | |
+| 7 | Ed25519 signature over picture and capture time, key exchange moved to X25519 | A saved picture can be verified on another computer | done: `signature.py`, X25519 |
 | 8 | Web dashboard: live view, upload and verify, event log | Full demo works in a browser | |

@@ -1,4 +1,6 @@
 secret.key
+signing.key
+signing.pub
 Downloads/
 filename.png
 __pycache__/
