@@ -13,6 +13,7 @@ GAP_MS = 5000  # first wait between two saved pictures
 LONGEST_GAP_MS = 30_000  # the wait doubles up to this while movement goes on
 QUIET_MS = 30_000  # this long without movement starts afresh
 NAME = re.compile(r"[0-9]{1,20}[.]png")
+SHOWN_LABELS = ("person", "cat", "dog", "car")
 
 
 def small(data):
@@ -37,6 +38,16 @@ def times(folder):
     return sorted((int(name[:-4]) for name in names if NAME.fullmatch(name)), reverse=True)
 
 
+def label(folder, taken):
+    """What was seen in a saved picture, kept beside it so the signed file stays untouched."""
+    try:
+        with open(os.path.join(folder, f"{taken}.txt"), encoding="ascii") as f:
+            text = f.read(16)
+    except (OSError, ValueError):
+        return None
+    return text if text in SHOWN_LABELS else None
+
+
 def prune(folder, max_age=MAX_AGE_S, max_bytes=MAX_BYTES):
     """Delete pictures older than max_age, and the oldest ones beyond max_bytes."""
     total, oldest_allowed = 0, time.time() - max_age
@@ -48,13 +59,14 @@ def prune(folder, max_age=MAX_AGE_S, max_bytes=MAX_BYTES):
             # age from this computer's clock: a wrong camera clock must not wipe the history
             if total > max_bytes or info.st_mtime < oldest_allowed:
                 os.remove(path)
+                os.remove(path[:-4] + ".txt")
         except OSError:  # being read right now: the next save tries again
             pass
 
 
 class Recorder:
-    def __init__(self, folder, percent=1.0):
-        self.folder, self.percent = folder, percent
+    def __init__(self, folder, percent=1.0, label=lambda data: None):
+        self.folder, self.percent, self.label = folder, percent, label
         self.before = self.saved_ms = self.moved_ms = None
         self.gap = GAP_MS
 
@@ -78,6 +90,12 @@ class Recorder:
             part = os.path.join(self.folder, "saving")
             with open(part, "wb") as f:
                 f.write(data)
+            # shortcut: only saved pictures are looked at, so someone who appears during the wait
+            # is not labelled; run on every moving picture if that matters
+            seen = self.label(data)
+            if seen:  # written first, so the dashboard never lists the picture without it
+                with open(os.path.join(self.folder, f"{taken_ms}.txt"), "w", encoding="ascii") as f:
+                    f.write(seen)
             os.replace(part, os.path.join(self.folder, f"{taken_ms}.png"))
         except OSError as err:  # a full or locked disk must not stop the live view
             print(f"[CLIENT] Could not keep the picture: {err}")

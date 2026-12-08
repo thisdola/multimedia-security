@@ -59,6 +59,9 @@ Saved pictures are ordinary unencrypted files. Each one's signature shows it is 
 when it was taken, but **nothing shows that the set is complete**: anyone with access to the
 viewer's computer can delete pictures without leaving a trace.
 
+The "Person", "Cat", "Dog" and "Car" labels are a model's guess, kept in unsigned text files.
+It can be wrong or be fooled on purpose, and the files can be edited. Look at the pictures.
+
 ## Out of scope
 
 - Malware or another user with access to either computer.

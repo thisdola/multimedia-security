@@ -43,6 +43,11 @@ on it waits longer between pictures: 5 seconds at first, then up to 30. Pictures
 7 days, or beyond 2 GB, are deleted when new ones are saved. The dashboard lists them, and
 selecting one checks it. Each file is the signed original.
 
+Each picture is marked **Person**, **Cat**, **Dog**, **Car** or just **Movement**, and
+"Only people" shows the pictures with a person. A small model on the viewer computer does
+this (`detector.py`, offline). It can miss things, especially in poor light, so it never
+decides what is kept or deleted, and its label is not signed.
+
 `python client.py --motion 3` needs more of the picture to change (default 1 percent);
 `--motion 0` keeps nothing.
 

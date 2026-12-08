@@ -1,4 +1,5 @@
 cryptography
 numpy
+opencv-python-headless
 Pillow
 pygame-ce

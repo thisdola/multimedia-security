@@ -71,7 +71,10 @@ function showEvents(events) {
 
 const kept = new Map(); // capture time -> list item, so pictures are not loaded again
 
-function historyItem(taken) {
+const NAMES = { person: "Person", cat: "Cat", dog: "Dog", car: "Car" };
+let peopleOnly = false;
+
+function historyItem({ taken, label: seen }) {
   const item = document.createElement("li");
   const button = document.createElement("button");
   button.type = "button";
@@ -81,8 +84,11 @@ function historyItem(taken) {
   picture.loading = "lazy";
   const label = document.createElement("span");
   label.textContent = clock(taken);
+  const what = document.createElement("strong");
+  what.textContent = NAMES[seen] || "Movement";
+  label.prepend(what);
   button.append(picture, label);
-  button.setAttribute("aria-label", `Check the picture from ${clock(taken)}`);
+  button.setAttribute("aria-label", `${what.textContent}: check the picture from ${clock(taken)}`);
   button.addEventListener("click", async () => {
     const response = await fetch(picture.src);
     if (!response.ok) return;
@@ -93,23 +99,23 @@ function historyItem(taken) {
   return item;
 }
 
-function showHistory(times, total) {
-  const key = times.join();
-  if (key === [...kept.keys()].join()) return;
-  const items = times.map((taken) => [taken, kept.get(taken) || historyItem(taken)]);
+function showHistory(entries, total) {
+  setText($("history-note"), total === 0
+    ? (peopleOnly ? "No pictures with a person in them." : "Pictures are kept here when something moves in view.")
+    : `Showing ${entries.length} of ${total}. Select one to check it. All are in Downloads/history.`);
+  if (entries.map((e) => e.taken).join() === [...kept.keys()].join()) return;
+  const items = entries.map((e) => [e.taken, kept.get(e.taken) || historyItem(e)]);
   kept.clear();
   for (const [taken, item] of items) kept.set(taken, item);
   $("history").replaceChildren(...kept.values());
-  setText($("history-note"), total === 0
-    ? "Pictures are kept here when something moves in view."
-    : `Showing ${times.length} of ${total}. Select one to check it. All are in Downloads/history.`);
 }
 
 async function refresh() {
   try {
-    const status = await (await fetch("/api/status")).json();
+    const wanted = peopleOnly;
+    const status = await (await fetch(wanted ? "/api/status?people" : "/api/status")).json();
     showEvents(status.events);
-    showHistory(status.history, status.history_total);
+    if (wanted === peopleOnly) showHistory(status.history, status.history_total);
     if (!paused) {
       if (status.picture) await showPicture(status.picture.received);
       showLive(status.picture);
@@ -119,6 +125,11 @@ async function refresh() {
   }
   setTimeout(refresh, document.hidden ? 5000 : 1000);
 }
+
+$("people").addEventListener("click", () => {
+  peopleOnly = !peopleOnly; // the next refresh shows it, within a second
+  $("people").setAttribute("aria-pressed", String(peopleOnly));
+});
 
 $("pause").addEventListener("click", () => {
   paused = !paused;
