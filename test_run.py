@@ -24,6 +24,32 @@ class RunTest(unittest.TestCase):
             time.sleep(0.5)
             self.assertEqual(os.path.getsize(alive), size)  # the first program is gone
 
+    def test_a_crashed_camera_program_is_started_again(self):
+        with tempfile.TemporaryDirectory() as folder:
+            ready, starts = os.path.join(folder, "ready"), os.path.join(folder, "starts")
+            camera = ["-c", f"""
+import os, time
+open({ready!r}, 'w').close()
+open({starts!r}, 'a').write('.')
+if os.path.getsize({starts!r}) == 1:
+    time.sleep(1)
+    os._exit(3)
+time.sleep(60)
+"""]
+            until_restarted = ["-c", f"""
+import os, time
+while os.path.getsize({starts!r}) < 2:
+    time.sleep(0.1)
+"""]
+            with contextlib.redirect_stdout(io.StringIO()):
+                run(camera, [until_restarted], ready, lambda: None, delay=0.2, restart_first=True, pause=0.1)
+            self.assertEqual(os.path.getsize(starts), 2)
+
+    def test_a_camera_program_that_cannot_start_is_not_retried(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            code = run(["-c", "raise SystemExit(1)"], [], __file__, self.fail, delay=0.5, restart_first=True)
+        self.assertEqual(code, 1)
+
 
 class RoleTest(unittest.TestCase):
     def setUp(self):

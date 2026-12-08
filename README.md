@@ -8,7 +8,8 @@ and saves it to `Downloads/filenameDec.png`.
 
 Double-click `start.bat`. The first time it installs the libraries into `.venv`, then it
 starts everything and opens the dashboard. The camera stays on until you close the window
-or press Ctrl+C. You need Python installed.
+or press Ctrl+C. You need Python installed. If the camera program crashes while running, it
+is started again after 5 seconds.
 
 ## Two computers
 

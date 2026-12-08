@@ -20,15 +20,19 @@ ADDRESS_FILE = "camera-address.txt"
 KEYS = ("secret.key", "signing.pub")
 
 
-def run(first, others, ready_file, on_started, delay=2):
-    """Start `first`, wait for `ready_file`, start the others. When one ends, stop them all."""
+def run(first, others, ready_file, on_started, delay=2, restart_first=False, pause=5):
+    """Start `first`, wait for `ready_file`, start the others. When one ends, stop them all.
+    With `restart_first`, `first` is started again if it ends after everything had started."""
     processes = []
 
-    def start(arguments):
+    def launch(arguments):
         # their own process group, so Ctrl+C reaches only this program, which then stops them
-        processes.append(subprocess.Popen(
+        return subprocess.Popen(
             [sys.executable, "-u", *arguments], start_new_session=True,
-            creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0))
+            creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0)
+
+    def start(arguments):
+        processes.append(launch(arguments))
 
     def all_running():
         return all(p.poll() is None for p in processes)
@@ -44,8 +48,15 @@ def run(first, others, ready_file, on_started, delay=2):
             time.sleep(delay)
         if all_running():
             on_started()
-        while all_running():
-            time.sleep(0.5)
+            while True:
+                # the camera library can crash the whole program, so only a new one recovers
+                if restart_first and processes[0].poll() is not None:
+                    print(f"The camera program stopped. Starting it again in {pause} s.")
+                    time.sleep(pause)
+                    processes[0] = launch(first)
+                if not all_running():
+                    break
+                time.sleep(0.5)
         return 1
     except KeyboardInterrupt:
         print("Stopping.")
@@ -119,7 +130,7 @@ def main():
         if args.role != "camera" and not args.no_browser:
             webbrowser.open(URL)
 
-    code = run(first, others, ready_file, started)
+    code = run(first, others, ready_file, started, restart_first=args.role != "viewer")
     if code:
         print("One part stopped, so everything was stopped. See the message above.")
     raise SystemExit(code)
