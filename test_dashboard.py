@@ -62,7 +62,12 @@ class DashboardTest(unittest.TestCase):
             with open(os.path.join(self.path("history"), name), "wb") as f:
                 f.write(self.genuine)
         status = self.request("GET", "/api/status")[1]
-        self.assertEqual((status["history"], status["history_total"]), ([2000, 1000], 2))
+        self.assertEqual((status["history"], status["history_total"]),
+                         ([{"taken": 2000, "label": None}, {"taken": 1000, "label": None}], 2))
+        with open(os.path.join(self.path("history"), "1000.txt"), "w") as f:
+            f.write("person")
+        status = self.request("GET", "/api/status?people")[1]
+        self.assertEqual((status["history"], status["history_total"]), ([{"taken": 1000, "label": "person"}], 1))
         self.assertEqual(self.request("GET", "/history/1000.png")[1], self.genuine)
         for url in ["/history/3.png", "/history/../signing.key", "/history/..%2Fsigning.key", "/history/"]:
             self.assertEqual(self.request("GET", url)[0], 404)

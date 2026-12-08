@@ -84,7 +84,7 @@ def make_server(port, folder, public, secret):
                     except OSError:
                         pass
                 return self.reply(404, {"error": "Not found"})
-            if self.path not in ("/api/status", "/latest.png"):
+            if self.path not in ("/api/status", "/api/status?people", "/latest.png"):
                 return self.reply(404, {"error": "Not found"})
             try:
                 received = latest.stat().st_mtime
@@ -102,8 +102,12 @@ def make_server(port, folder, public, secret):
                 picture = {"genuine": taken is not None, "taken_ms": taken,
                            "received": received, "age": max(0, time.time() - received)}
             kept = history.times(saved)
+            if self.path.endswith("?people"):
+                # shortcut: reads every label on each refresh, index them if the history gets slow
+                kept = [t for t in kept if history.label(saved, t) == "person"]
             self.reply(200, {"picture": picture, "events": events.recent(log),
-                             "history": kept[:SHOWN], "history_total": len(kept)})
+                             "history": [{"taken": t, "label": history.label(saved, t)} for t in kept[:SHOWN]],
+                             "history_total": len(kept)})
 
         def do_POST(self):
             if not self.local_request():

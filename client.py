@@ -11,6 +11,7 @@ from PIL import Image
 import events
 import history
 from dec import decrypt_image
+from detector import Detector
 from protocol import handshake, load_secret, recv_msg
 from robust_watermark import MAX_ERROR, WATERMARK, error_rate, watermark_key
 from signature import check_signature, load_public
@@ -90,7 +91,7 @@ def main():
     def report(kind, message):
         events.record(os.path.join("Downloads", "events.db"), kind, message)
 
-    recorder = history.Recorder(os.path.join("Downloads", "history"), args.motion)
+    recorder = history.Recorder(os.path.join("Downloads", "history"), args.motion, Detector().label)
     while True:
         connect_once((args.host, args.port), secret, public_key, report, keep=recorder.add)
         time.sleep(5)

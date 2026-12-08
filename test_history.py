@@ -57,6 +57,17 @@ class HistoryTest(unittest.TestCase):
         recorder.add(pictures[0], 121_000)
         self.assertTrue(recorder.add(pictures[1], 200_000))
 
+    def test_label_is_kept_beside_the_unchanged_picture(self):
+        recorder = history.Recorder(self.folder, label=lambda data: "person")
+        recorder.add(frame(square_at=100, seed=1), 0)
+        data = frame(square_at=300, seed=2)
+        self.assertTrue(recorder.add(data, 1000))
+        self.assertEqual(history.label(self.folder, 1000), "person")
+        with open(os.path.join(self.folder, "1000.png"), "rb") as f:
+            self.assertEqual(f.read(), data)
+        history.prune(self.folder, max_bytes=0)
+        self.assertEqual(os.listdir(self.folder), [])
+
     def test_old_and_surplus_pictures_are_deleted(self):
         os.makedirs(self.folder)
         for number in (1, 2, 3, 4):
