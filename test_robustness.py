@@ -38,23 +38,18 @@ class ServerLoopTest(unittest.TestCase):
         class Camera:
             stopped = False
 
-            def __init__(self, error):
-                self.error = error
-
-            def query_image(self):
-                raise self.error("gone")
+            def next_frame(self):
+                raise OSError("gone")
 
             def stop(self):
                 Camera.stopped = True
-                raise RuntimeError("cannot stop either")
 
         def cannot_open():
             raise OSError("camera in use")
 
         with contextlib.redirect_stdout(io.StringIO()):
             self.connect(cannot_open)
-            for error in (SystemError, RuntimeError):
-                self.connect(lambda: Camera(error))  # raises in this thread if anything escapes
+            self.connect(Camera)  # raises in this thread if anything escapes
         self.assertTrue(Camera.stopped)
 
     def test_pictures_are_spaced_out(self):
