@@ -17,7 +17,7 @@ from enc import encrypt_image
 from protocol import recv_msg
 from robust_watermark import watermark_key
 from signature import check_signature, create_keys, load_private, load_public
-from server_enchanced import next_frame, prepare_image, serve_client
+from server_enchanced import Camera, prepare_image, serve_client
 from verify import check
 
 SECRET = os.urandom(32)
@@ -140,27 +140,49 @@ class PipelineTest(unittest.TestCase):
             save_checked(data.getvalue(), folder, MARK_KEY, self.public)
         self.assertEqual(os.listdir(folder), [])
 
-    def test_camera_is_waited_for(self):
-        class Camera:
-            def __init__(self, answers):
-                self.answers = iter(answers)
+    def test_only_a_new_picture_is_taken_from_the_camera(self):
+        class Capture:
+            number, released = 0, False
 
-            def query_image(self):
-                return next(self.answers, False)
+            def read(self):
+                time.sleep(0.01)
+                self.number += 1
+                return True, self.number
 
-            def get_image(self):
-                return "frame"
+            def release(self):
+                self.released = True
 
-        self.assertEqual(next_frame(Camera([False, False, True])), "frame")
-        with self.assertRaises(OSError):
-            next_frame(Camera([]), timeout=0.2)
+        capture = Capture()
+        cam = Camera(lambda: capture)
+        first = cam.next_frame()
+        time.sleep(0.2)  # pictures read meanwhile are old and must be skipped
+        self.assertGreater(cam.next_frame(), first + 5)
+        cam.stop()
+        self.assertTrue(capture.released)
 
-        class DroppedCamera:
-            def query_image(self):
-                raise SystemError("Camera disconnected")
+    def test_a_lost_or_stuck_camera_is_an_error(self):
+        class Gone:
+            def read(self):
+                return False, None
 
-        with self.assertRaises(OSError):
-            next_frame(DroppedCamera())
+            def release(self):
+                pass
+
+        unstick = threading.Event()
+
+        class Stuck(Gone):
+            def read(self):
+                unstick.wait()
+                return False, None
+
+        cam = Camera(Gone)
+        with self.assertRaisesRegex(OSError, "stopped sending"):
+            cam.next_frame()
+        cam = Camera(Stuck)
+        with self.assertRaisesRegex(OSError, "no pictures"):
+            cam.next_frame(timeout=0.2)
+        unstick.set()
+        cam.stop()
 
     def test_huge_length_is_refused(self):
         with self.assertRaises(ValueError):

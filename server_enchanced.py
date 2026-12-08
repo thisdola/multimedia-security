@@ -1,5 +1,4 @@
 import argparse
-import contextlib
 import itertools
 import os
 import socket
@@ -7,6 +6,7 @@ import threading
 import time
 from pathlib import Path
 
+import cv2
 import numpy as np
 from PIL import Image
 
@@ -18,51 +18,76 @@ from robust_watermark import WATERMARK, embed, watermark_key
 from signature import create_keys, load_private, save_signed
 
 
-def find_camera():
-    import pygame.camera
-    pygame.camera.init()
-    cameras = pygame.camera.list_cameras()
-    if not cameras:
-        raise SystemExit("Error: camera not found")
-    return cameras[0]
+def open_webcam():
+    # on Windows ask for DirectShow: it held where pygame's camera kept losing the webcam
+    capture = cv2.VideoCapture(0, cv2.CAP_DSHOW if os.name == "nt" else cv2.CAP_ANY)
+    capture.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
+    capture.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
+    if not capture.isOpened():
+        capture.release()
+        raise OSError("camera not found, or another program is using it")
+    return capture
 
 
-# pygame reports camera trouble with these (pygame.error is a RuntimeError)
-CAMERA_ERRORS = (SystemError, RuntimeError)
+class Camera:
+    """Reads the webcam all the time in the background, so an old picture is never sent."""
 
+    def __init__(self, opener=open_webcam):
+        self.new = threading.Condition()
+        self.frame, self.count, self.error = None, 0, None
+        self.closing = threading.Event()
+        # opened, read and closed by one thread, and a stuck read cannot hang the server
+        self.thread = threading.Thread(target=self._read, args=(opener,), daemon=True)
+        self.thread.start()
 
-def next_frame(cam, timeout=10):
-    """Wait for a new frame, so a black or old picture is never sent."""
-    deadline = time.monotonic() + timeout
-    try:
-        while not cam.query_image():
-            if time.monotonic() > deadline:
+    def _read(self, opener):
+        capture, misses = None, 0
+        try:
+            capture = opener()
+            while not self.closing.is_set():
+                ok, frame = capture.read()
+                if ok:
+                    misses = 0
+                    with self.new:
+                        self.frame, self.count = frame, self.count + 1
+                        self.new.notify_all()
+                    continue
+                misses += 1
+                if misses > 20:  # two seconds without one: the camera is gone
+                    raise OSError("the camera stopped sending pictures")
+                time.sleep(0.1)
+        except (OSError, cv2.error) as err:
+            with self.new:
+                self.error = err
+                self.new.notify_all()
+        finally:
+            if capture is not None:
+                capture.release()
+
+    def next_frame(self, timeout=10):
+        """The next picture read from now on."""
+        with self.new:
+            seen = self.count
+            if not self.new.wait_for(lambda: self.count > seen or self.error, timeout):
                 raise OSError("the camera sends no pictures")
-            time.sleep(0.05)
-        return cam.get_image()
-    except CAMERA_ERRORS as err:
-        raise OSError(f"camera failed: {err}") from err
+            if self.error:
+                raise OSError(f"camera failed: {self.error}")
+            return self.frame
+
+    def stop(self):
+        self.closing.set()
+        self.thread.join(5)
 
 
-def start_camera(name, warm_up=2):
-    import pygame.camera
+def start_camera(warm_up=2):
+    cam = Camera()
     try:
-        cam = pygame.camera.Camera(name, (640, 480))
-        cam.start()
-    except CAMERA_ERRORS as err:
-        raise OSError(f"camera could not start: {err}") from err
-    try:
-        next_frame(cam)
+        cam.next_frame()
     except OSError:
-        stop_camera(cam)
+        cam.stop()
         raise
     time.sleep(warm_up)  # the first frames are dark while the exposure adjusts
     return cam
-
-
-def stop_camera(cam):
-    with contextlib.suppress(*CAMERA_ERRORS):  # a camera that dropped out may fail to stop
-        cam.stop()
 
 
 def prepare_image(path, secret, signing_key):
@@ -102,7 +127,7 @@ def handle_client(conn, secret, open_camera, prepare, interval=0):
         # started here so that only an authenticated client turns the camera on
         if cam is None:
             cam = open_camera()
-        return prepare(next_frame(cam))
+        return prepare(cam.next_frame())
 
     with conn:
         try:
@@ -111,7 +136,7 @@ def handle_client(conn, secret, open_camera, prepare, interval=0):
             print(f"[SERVER] Client dropped: {err!r}")
         finally:
             if cam:
-                stop_camera(cam)
+                cam.stop()
 
 
 def main():
@@ -135,11 +160,9 @@ def main():
         create_keys(args.signing_key, public_path)
         print(f"Created {args.signing_key} (stays here) and {public_path} (copy it to the client).")
     signing_key = load_private(args.signing_key)
-    camera = find_camera()
-    import pygame.image
 
     def prepare(frame):
-        pygame.image.save(frame, "filename.png")
+        Image.fromarray(frame[:, :, ::-1]).save("filename.png")  # OpenCV gives blue, green, red
         return prepare_image("filename.png", secret, signing_key)
 
     # shortcut: one client at a time, add a thread per client if several must watch at once
@@ -148,7 +171,7 @@ def main():
         while True:
             conn, address = server.accept()
             print(f"[SERVER] Client connected: {address[0]}")
-            handle_client(conn, secret, lambda: start_camera(camera), prepare, args.interval)
+            handle_client(conn, secret, start_camera, prepare, args.interval)
 
 
 if __name__ == "__main__":
