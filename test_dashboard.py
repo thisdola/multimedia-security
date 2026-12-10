@@ -175,6 +175,44 @@ class DashboardTest(unittest.TestCase):
         self.assertEqual(self.request("GET", "/api/delete")[0], 404)
         self.assertEqual(sorted(os.listdir(history_dir)), ["2000.png"])  # nothing else was touched
 
+    def test_several_pictures_are_deleted_at_once(self):
+        folders = {name: os.path.join(self.path(name), "history") for name in ("10.0.0.5_5555", "10.0.0.6_5555")}
+        for name, times in (("10.0.0.5_5555", (1000, 2000, 3000)), ("10.0.0.6_5555", (4000, 5000))):
+            os.makedirs(folders[name])
+            for taken in times:
+                with open(os.path.join(folders[name], f"{taken}.png"), "wb") as f:
+                    f.write(self.genuine)
+        with open(os.path.join(folders["10.0.0.5_5555"], "1000.txt"), "w") as f:
+            f.write("person")
+
+        def delete(pictures):
+            return self.request("POST", "/api/delete", json.dumps({"pictures": pictures}).encode(), UPLOAD)
+
+        def left(name):
+            return sorted(os.listdir(folders[name]))
+
+        five, six = "10.0.0.5_5555", "10.0.0.6_5555"
+        # a repeat counts once, and a picture already gone is counted, not an error
+        status, result = delete([{"camera": five, "taken": 1000}, {"camera": five, "taken": 1000},
+                                 {"camera": six, "taken": 4000}, {"camera": six, "taken": 9999}])
+        self.assertEqual((status, result), (200, {"deleted": 2, "missing": 1, "busy": 0}))
+        self.assertEqual((left(five), left(six)), (["2000.png", "3000.png"], ["5000.png"]))
+        event = self.request("GET", "/api/status")[1]["events"][0]
+        self.assertEqual((event["kind"], event["message"]), ("deleted", "Deleted 2 pictures taken 1000 to 4000"))
+        # one bad entry and nothing at all is deleted
+        for bad in ([], {"camera": five, "taken": 2000}, "x", [{"camera": five, "taken": 2000}, {"camera": "..", "taken": 1}],
+                    [{"camera": five, "taken": 2000}, {"camera": five, "taken": "3000"}],
+                    [{"camera": five, "taken": 2000}, 5], [{"camera": five}]):
+            self.assertEqual(delete(bad)[0], 400, bad)
+        with mock.patch("dashboard.MAX_DELETE", 1):
+            self.assertEqual(delete([{"camera": five, "taken": 2000}, {"camera": five, "taken": 3000}])[0], 400)
+        self.assertEqual((left(five), left(six)), (["2000.png", "3000.png"], ["5000.png"]))
+        # a later batch is logged too, even though it is also "2 pictures"
+        self.assertEqual(delete([{"camera": five, "taken": 2000}, {"camera": six, "taken": 5000}])[1]["deleted"], 2)
+        self.assertEqual(self.request("GET", "/api/status")[1]["events"][0]["message"],
+                         "Deleted 2 pictures taken 2000 to 5000")
+        self.assertEqual(left(five), ["3000.png"])
+
     def test_pages_are_served(self):
         for url in ["/", "/app.js", "/style.css"]:
             self.assertEqual(self.request("GET", url)[0], 200)

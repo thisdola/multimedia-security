@@ -78,6 +78,9 @@ To delete a picture, select it in the list and press **Delete this picture**, th
 removes the file and its label from this computer for good (the dashboard logs it under "What
 happened"). Copies you exported, or the 7-day clean-up, are not affected.
 
+To delete several, press **Select pictures**, click the ones to remove (or **Select all shown**),
+press **Delete selected** and confirm. Up to 500 at a time; if one request is not valid, none are deleted.
+
 `python client.py --motion 3` needs more of the picture to change (default 1 percent);
 `--motion 0` keeps nothing.
 

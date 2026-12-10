@@ -27,6 +27,7 @@ from verify import examine
 CAMERA = re.compile(r"[A-Za-z0-9._-]{1,80}")  # a camera's folder name, as client.py makes it
 MAX_UPLOAD = 10_000_000
 MAX_PIXELS = 16_000_000
+MAX_DELETE = 500  # pictures in one delete request
 MAX_EXPORT = 500_000_000  # bytes of pictures in one export; the zip is built in memory
 SHOWN = 24  # newest history pictures listed on the page
 WEB = Path(__file__).parent / "web"
@@ -48,6 +49,22 @@ def history_of(folder, sources, people):
         # shortcut: reads every label on each call, index them if the history gets slow
         kept = [(t, c) for t, c in kept if history.label(os.path.join(folder, c, "history"), t) == "person"]
     return kept
+
+
+def remove_picture(folder, cam, taken):
+    """Delete a saved picture and its label: "ok", "missing" or "busy" (Windows refuses while it is read)."""
+    base = os.path.join(folder, cam, "history", str(taken))  # a number and a listed camera only
+    try:
+        os.remove(base + ".png")
+    except FileNotFoundError:
+        return "missing"
+    except OSError:
+        return "busy"
+    try:
+        os.remove(base + ".txt")
+    except OSError:  # no label, or in use: the picture is gone, the label is not shown without it
+        pass
+    return "ok"
 
 
 def export_zip(folder, kept):
@@ -219,27 +236,37 @@ def make_server(port, folder, public, secret):
             self.reply(200, result)
 
         def delete(self, data):
-            """Delete one saved picture (and its label) of a camera. Permanent."""
+            """Delete saved pictures (and their labels): one as {camera, taken}, or {pictures: [...]}. Permanent."""
             try:
                 request = json.loads(data)
-                cam, taken = request["camera"], request["taken"]
-                if cam not in cameras(folder) or type(taken) is not int or taken < 0:
+                many = isinstance(request, dict) and "pictures" in request
+                items = request["pictures"] if many else [request]
+                if not isinstance(items, list) or not 0 < len(items) <= MAX_DELETE:
                     raise ValueError
-            except (ValueError, KeyError, TypeError):
+                known = cameras(folder)
+                wanted = {}  # a set of (camera, time), so a repeat counts once
+                for item in items:
+                    cam, taken = item["camera"], item["taken"]
+                    if cam not in known or type(taken) is not int or taken < 0:
+                        raise ValueError
+                    wanted[cam, taken] = None
+            except (ValueError, KeyError, TypeError):  # nothing is deleted unless the whole request is good
                 return self.reply(400, {"error": "Not a saved picture."})
-            base = os.path.join(folder, cam, "history", str(taken))  # a number and a listed camera only
-            try:
-                os.remove(base + ".png")
-            except FileNotFoundError:
-                return self.reply(404, {"error": "That picture is already gone."})
-            except OSError:  # Windows refuses while something is reading it
-                return self.reply(409, {"error": "The picture is in use. Try again in a moment."})
-            try:
-                os.remove(base + ".txt")
-            except OSError:  # no label, or in use: the picture is gone, the label is not shown without it
-                pass
-            events.record(log, "deleted", f"Deleted the picture from {taken}" + (f" of {cam}" if cam else ""))
-            self.reply(200, {"deleted": True})
+            results = [remove_picture(folder, cam, taken) for cam, taken in wanted]
+            if not many and results[0] != "ok":
+                return self.reply(*(404, {"error": "That picture is already gone."}) if results[0] == "missing"
+                                  else (409, {"error": "The picture is in use. Try again in a moment."}))
+            deleted = [pair for pair, result in zip(wanted, results) if result == "ok"]
+            if len(deleted) == 1:
+                (cam, taken), = deleted
+                events.record(log, "deleted", f"Deleted the picture from {taken}" + (f" of {cam}" if cam else ""))
+            elif deleted:  # the times make the line differ from an earlier one, which would be skipped
+                times = sorted(taken for _, taken in deleted)
+                events.record(log, "deleted", f"Deleted {len(deleted)} pictures taken {times[0]} to {times[-1]}")
+            if not many:
+                return self.reply(200, {"deleted": True})
+            self.reply(200, {"deleted": len(deleted), "missing": results.count("missing"),
+                             "busy": results.count("busy")})
 
         def log_message(self, *args):
             pass

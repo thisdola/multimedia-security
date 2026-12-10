@@ -74,10 +74,23 @@
           </label>
           <button type="button" id="people" aria-pressed="false">Only people</button>
           <button type="button" id="export">Export ZIP</button>
+          <button type="button" id="select-mode" aria-pressed="false">Select pictures</button>
         </div>
       </div>
       <p id="history-note">Pictures are kept here when something moves in view.</p>
       <p id="export-note" role="status" hidden></p>
+      <div id="selection" hidden>
+        <span id="selected-count" role="status">0 selected</span>
+        <button type="button" id="select-all">Select all shown</button>
+        <button type="button" id="select-none">Clear</button>
+        <button type="button" id="delete-selected" class="danger-outline" disabled>Delete selected</button>
+        <span id="delete-many-ask" hidden>
+          <span id="ask-count"></span> permanently? This cannot be undone.
+          <button type="button" id="delete-many-yes" class="danger">Yes, delete</button>
+          <button type="button" id="delete-many-no">Keep them</button>
+        </span>
+      </div>
+      <p id="select-note" role="status" hidden></p>
       <ul id="history"></ul>
     </section>
 
