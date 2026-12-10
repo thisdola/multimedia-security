@@ -147,6 +147,34 @@ class DashboardTest(unittest.TestCase):
         with mock.patch("dashboard.MAX_EXPORT", 10):
             self.assertEqual(export("/api/export")[0], 413)
 
+    def test_a_saved_picture_is_deleted_with_its_label(self):
+        history_dir = os.path.join(self.path("10.0.0.5_5555"), "history")
+        os.makedirs(history_dir)
+        os.makedirs(os.path.join(self.path("10.0.0.6_5555"), "history"))
+        for taken in (1000, 2000):
+            with open(os.path.join(history_dir, f"{taken}.png"), "wb") as f:
+                f.write(self.genuine)
+        with open(os.path.join(history_dir, "1000.txt"), "w") as f:
+            f.write("person")
+
+        def delete(body, headers=UPLOAD):
+            return self.request("POST", "/api/delete", body if isinstance(body, bytes) else json.dumps(body).encode(),
+                                headers)
+
+        self.assertEqual(delete({"camera": "10.0.0.5_5555", "taken": 1000}), (200, {"deleted": True}))
+        self.assertEqual(sorted(os.listdir(history_dir)), ["2000.png"])  # the label went too, the other stayed
+        self.assertIn("Deleted", self.request("GET", "/api/status")[1]["events"][0]["message"])
+        self.assertEqual(self.request("GET", "/api/status?cam=10.0.0.5_5555")[1]["history_total"], 1)
+        self.assertEqual(delete({"camera": "10.0.0.5_5555", "taken": 1000})[0], 404)  # already gone
+        for bad in ({"camera": "..", "taken": 2000}, {"camera": "10.0.0.5_5555", "taken": "2000"},
+                    {"camera": "10.0.0.5_5555", "taken": -1}, {"camera": "10.0.0.5_5555", "taken": 2000.0},
+                    {"camera": "10.0.0.6_5555"}, {"camera": ["10.0.0.5_5555"], "taken": 2000}, [1], "x", b"not json"):
+            self.assertEqual(delete(bad)[0], 400, bad)
+        self.assertEqual(delete({"camera": "10.0.0.6_5555", "taken": 2000})[0], 404)  # that camera's folder, not this one
+        self.assertEqual(delete({"camera": "10.0.0.5_5555", "taken": 2000}, {"Content-Type": "text/plain"})[0], 415)
+        self.assertEqual(self.request("GET", "/api/delete")[0], 404)
+        self.assertEqual(sorted(os.listdir(history_dir)), ["2000.png"])  # nothing else was touched
+
     def test_pages_are_served(self):
         for url in ["/", "/app.js", "/style.css"]:
             self.assertEqual(self.request("GET", url)[0], 200)

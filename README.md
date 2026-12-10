@@ -74,6 +74,10 @@ filter and "Only people" apply, not only the 24 shown) as a ZIP. The pictures ar
 originals, byte for byte, so `verify.py` or the dashboard can still check them, with `pictures.csv`
 listing the camera, time and label of each. Up to 500 MB at a time; choose one camera if it is more.
 
+To delete a picture, select it in the list and press **Delete this picture**, then confirm. It
+removes the file and its label from this computer for good (the dashboard logs it under "What
+happened"). Copies you exported, or the 7-day clean-up, are not affected.
+
 `python client.py --motion 3` needs more of the picture to change (default 1 percent);
 `--motion 0` keeps nothing.
 

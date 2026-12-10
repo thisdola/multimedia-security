@@ -191,7 +191,7 @@ def make_server(port, folder, public, secret):
         def do_POST(self):
             if not self.local_request():
                 return
-            if self.path != "/api/verify":
+            if self.path not in ("/api/verify", "/api/delete"):
                 return self.reply(404, {"error": "Not found"})
             # other websites cannot send this type without permission, which we never give
             if self.headers.get("Content-Type") != "application/octet-stream":
@@ -203,6 +203,8 @@ def make_server(port, folder, public, secret):
             if not 0 < length <= MAX_UPLOAD:
                 return self.reply(413, {"error": "Choose a picture smaller than 10 MB."})
             data = self.rfile.read(length)
+            if self.path == "/api/delete":
+                return self.delete(data)
             try:
                 with Image.open(io.BytesIO(data)) as picture:
                     if picture.width * picture.height > MAX_PIXELS:
@@ -215,6 +217,29 @@ def make_server(port, folder, public, secret):
             name = unquote(self.headers.get("X-File-Name", "picture"))[:80]
             events.record(log, "checked", f"Checked {name}: {result['verdict']}")
             self.reply(200, result)
+
+        def delete(self, data):
+            """Delete one saved picture (and its label) of a camera. Permanent."""
+            try:
+                request = json.loads(data)
+                cam, taken = request["camera"], request["taken"]
+                if cam not in cameras(folder) or type(taken) is not int or taken < 0:
+                    raise ValueError
+            except (ValueError, KeyError, TypeError):
+                return self.reply(400, {"error": "Not a saved picture."})
+            base = os.path.join(folder, cam, "history", str(taken))  # a number and a listed camera only
+            try:
+                os.remove(base + ".png")
+            except FileNotFoundError:
+                return self.reply(404, {"error": "That picture is already gone."})
+            except OSError:  # Windows refuses while something is reading it
+                return self.reply(409, {"error": "The picture is in use. Try again in a moment."})
+            try:
+                os.remove(base + ".txt")
+            except OSError:  # no label, or in use: the picture is gone, the label is not shown without it
+                pass
+            events.record(log, "deleted", f"Deleted the picture from {taken}" + (f" of {cam}" if cam else ""))
+            self.reply(200, {"deleted": True})
 
         def log_message(self, *args):
             pass
