@@ -21,8 +21,17 @@
     <section class="live" aria-labelledby="live-title">
       <div class="heading">
         <h2 id="live-title">Latest picture</h2>
-        <button type="button" id="pause" aria-pressed="false">Pause updates</button>
+        <div class="tools">
+          <button type="button" id="rename" hidden>Rename camera</button>
+          <button type="button" id="pause" aria-pressed="false">Pause updates</button>
+        </div>
       </div>
+      <form id="rename-form" hidden>
+        <label>Name for this camera <input id="rename-input" maxlength="40" autocomplete="off"></label>
+        <button type="submit">Save</button>
+        <button type="button" id="rename-cancel">Cancel</button>
+        <p id="rename-note" role="status" hidden></p>
+      </form>
       <figure>
         <div class="frame">
           <p id="empty">No picture yet. Start <code>client.py</code> to receive pictures.</p>

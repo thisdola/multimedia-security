@@ -27,6 +27,8 @@ from verify import examine
 CAMERA = re.compile(r"[A-Za-z0-9._-]{1,80}")  # a camera's folder name, as client.py makes it
 MAX_UPLOAD = 10_000_000
 MAX_PIXELS = 16_000_000
+NAMES_FILE = "camera-names.json"  # in the folder of the cameras: {camera folder: name shown}
+MAX_NAME = 40
 MAX_DELETE = 500  # pictures in one delete request
 MAX_EXPORT = 500_000_000  # bytes of pictures in one export; the zip is built in memory
 SHOWN = 24  # newest history pictures listed on the page
@@ -49,6 +51,15 @@ def history_of(folder, sources, people):
         # shortcut: reads every label on each call, index them if the history gets slow
         kept = [(t, c) for t, c in kept if history.label(os.path.join(folder, c, "history"), t) == "person"]
     return kept
+
+
+def read_names(folder):
+    """The names given to cameras, by camera folder. Anything unreadable counts as none."""
+    try:
+        data = json.loads(Path(folder, NAMES_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {c: n for c, n in data.items() if isinstance(n, str)} if isinstance(data, dict) else {}
 
 
 def remove_picture(folder, cam, taken):
@@ -196,7 +207,9 @@ def make_server(port, folder, public, secret):
                 return self.reply(200, data, "application/zip", [(
                     "Content-Disposition", f'attachment; filename="{label}-{chosen}-{stamp}.zip"')])
             # shortcut: checks every camera's signature on each refresh, cache by file time for many cameras
-            overview = [{"name": c, "picture": picture_of(Path(folder, c, "filenameDec.png"))[1]} for c in known]
+            names = read_names(folder)
+            overview = [{"name": c, "label": names.get(c), "picture": picture_of(Path(folder, c, "filenameDec.png"))[1]}
+                        for c in known]
             self.reply(200, {"camera": cam, "cameras": overview,
                              "picture": next(o["picture"] for o in overview if o["name"] == cam),
                              "events": events.recent(log),
@@ -208,7 +221,7 @@ def make_server(port, folder, public, secret):
         def do_POST(self):
             if not self.local_request():
                 return
-            if self.path not in ("/api/verify", "/api/delete"):
+            if self.path not in ("/api/verify", "/api/delete", "/api/rename"):
                 return self.reply(404, {"error": "Not found"})
             # other websites cannot send this type without permission, which we never give
             if self.headers.get("Content-Type") != "application/octet-stream":
@@ -222,6 +235,8 @@ def make_server(port, folder, public, secret):
             data = self.rfile.read(length)
             if self.path == "/api/delete":
                 return self.delete(data)
+            if self.path == "/api/rename":
+                return self.rename(data)
             try:
                 with Image.open(io.BytesIO(data)) as picture:
                     if picture.width * picture.height > MAX_PIXELS:
@@ -234,6 +249,35 @@ def make_server(port, folder, public, secret):
             name = unquote(self.headers.get("X-File-Name", "picture"))[:80]
             events.record(log, "checked", f"Checked {name}: {result['verdict']}")
             self.reply(200, result)
+
+        def rename(self, data):
+            """Give a camera the name shown on the dashboard, or an empty name to go back to its address."""
+            try:
+                request = json.loads(data)
+                cam, name = request["camera"], request["name"]
+                if cam not in cameras(folder) or not isinstance(name, str):
+                    raise ValueError
+                name = " ".join(name.split())  # no stray spaces, tabs or line breaks
+                if len(name) > MAX_NAME or not name.isprintable():
+                    raise ValueError
+            except (ValueError, KeyError, TypeError):
+                return self.reply(400, {"error": f"Choose a name of up to {MAX_NAME} letters."})
+            names = read_names(folder)
+            if name and any(other.casefold() == name.casefold() for c, other in names.items() if c != cam):
+                return self.reply(409, {"error": "Another camera already has that name."})
+            if name:
+                names[cam] = name
+            else:
+                names.pop(cam, None)
+            path = Path(folder, NAMES_FILE)
+            try:
+                path.with_suffix(".tmp").write_text(json.dumps(names), encoding="utf-8")
+                os.replace(path.with_suffix(".tmp"), path)
+            except OSError:  # Windows refuses while the file is being read
+                return self.reply(409, {"error": "Could not save the name. Try again."})
+            events.record(log, "renamed", f'Camera {cam or "1"} is now called "{name}"' if name
+                          else f'Camera {cam or "1"} is called by its address again')
+            self.reply(200, {"name": name or None})
 
         def delete(self, data):
             """Delete saved pictures (and their labels): one as {camera, taken}, or {pictures: [...]}. Permanent."""
