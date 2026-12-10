@@ -69,6 +69,11 @@ Each picture is marked **Person**, **Cat**, **Dog**, **Car** or just **Movement*
 this (`detector.py`, offline). It can miss things, especially in poor light, so it never
 decides what is kept or deleted, and its label is not signed.
 
+**Export ZIP** on the dashboard downloads every picture the list is filtered to (the camera
+filter and "Only people" apply, not only the 24 shown) as a ZIP. The pictures are the signed
+originals, byte for byte, so `verify.py` or the dashboard can still check them, with `pictures.csv`
+listing the camera, time and label of each. Up to 500 MB at a time; choose one camera if it is more.
+
 `python client.py --motion 3` needs more of the picture to change (default 1 percent);
 `--motion 0` keeps nothing.
 

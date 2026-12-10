@@ -232,6 +232,35 @@ async function refresh() {
   setTimeout(refresh, document.hidden ? 5000 : 1000);
 }
 
+// all the pictures the list is filtered to (not only those shown), as a ZIP of the signed originals
+$("export").addEventListener("click", async () => {
+  const query = new URLSearchParams({ filter: historyCam === undefined ? "all" : historyCam });
+  if (peopleOnly) query.set("people", "");
+  $("export").disabled = true;
+  $("export").textContent = "Preparing...";
+  const note = $("export-note");
+  note.hidden = true;
+  try {
+    const response = await fetch(`/api/export?${query}`);
+    if (!response.ok) {
+      note.textContent = (await response.json()).error;
+      note.hidden = false;
+      return;
+    }
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(await response.blob());
+    link.download = /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition"))?.[1] || "pictures.zip";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
+  } catch {
+    note.textContent = "Could not export. Make sure dashboard.py is running.";
+    note.hidden = false;
+  } finally {
+    $("export").disabled = false;
+    $("export").textContent = "Export ZIP";
+  }
+});
+
 $("people").addEventListener("click", () => {
   peopleOnly = !peopleOnly; // the next refresh shows it, within a second
   $("people").setAttribute("aria-pressed", String(peopleOnly));

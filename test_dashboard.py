@@ -1,3 +1,4 @@
+import csv
 import http.client
 import io
 import json
@@ -6,6 +7,8 @@ import tempfile
 import threading
 import time
 import unittest
+import zipfile
+from unittest import mock
 
 import numpy as np
 from PIL import Image
@@ -106,6 +109,43 @@ class DashboardTest(unittest.TestCase):
         self.assertEqual([(h["taken"], h["label"]) for h in people["history"]], [(2000, "person")])
         for url in ["/api/status?cam=..", "/api/status?cam=history", "/api/status?filter=..", "/api/status?filter=x", "/latest.png?cam=..%2F..", "/history/1000.png?cam=x"]:
             self.assertEqual(self.request("GET", url)[0], 404)
+
+    def test_history_is_exported_as_a_zip_of_the_signed_pictures(self):
+        for name, times in (("10.0.0.5_5555", (1000, 3000)), ("10.0.0.6_5555", (2000,))):
+            os.makedirs(os.path.join(self.path(name), "history"))
+            for taken in times:
+                with open(os.path.join(self.path(name), "history", f"{taken}.png"), "wb") as f:
+                    f.write(self.genuine)
+        with open(os.path.join(self.path("10.0.0.6_5555"), "history", "2000.txt"), "w") as f:
+            f.write("person")
+
+        def export(url):
+            status, body = self.request("GET", url)
+            return status, (zipfile.ZipFile(io.BytesIO(body)) if status == 200 else body)
+
+        status, archive = export("/api/export")  # no filter means all cameras
+        self.assertEqual(status, 200)
+        self.assertEqual(sorted(archive.namelist()),
+                         ["10.0.0.5_5555/1000.png", "10.0.0.5_5555/3000.png", "10.0.0.6_5555/2000.png", "pictures.csv"])
+        self.assertEqual(archive.read("10.0.0.6_5555/2000.png"), self.genuine)  # still checkable
+        rows = list(csv.reader(io.StringIO(archive.read("pictures.csv").decode())))
+        self.assertEqual(rows[0][:3], ["file", "camera", "taken_ms"])
+        self.assertEqual(rows[1][0], "10.0.0.5_5555/3000.png")  # newest first
+        self.assertEqual([r[4] for r in rows[1:]], ["", "person", ""])
+        self.assertEqual(export("/api/export?filter=10.0.0.5_5555")[1].namelist().count("10.0.0.6_5555/2000.png"), 0)
+        self.assertEqual(export("/api/export?filter=all&people")[1].namelist()[0], "10.0.0.6_5555/2000.png")
+        connection = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=10)
+        self.addCleanup(connection.close)
+        connection.request("GET", "/api/export?filter=all&people")
+        response = connection.getresponse()
+        response.read()
+        self.assertRegex(response.headers["Content-Disposition"], r'^attachment; filename="people-all-[0-9-]+\.zip"$')
+        self.assertEqual(export("/api/export?filter=x")[0], 404)
+        self.assertEqual(export("/api/export?filter=..")[0], 404)
+        os.remove(os.path.join(self.path("10.0.0.6_5555"), "history", "2000.txt"))
+        self.assertEqual(export("/api/export?filter=all&people")[0], 404)  # nothing to export
+        with mock.patch("dashboard.MAX_EXPORT", 10):
+            self.assertEqual(export("/api/export")[0], 413)
 
     def test_pages_are_served(self):
         for url in ["/", "/app.js", "/style.css"]:
