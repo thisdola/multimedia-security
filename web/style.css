@@ -58,6 +58,11 @@ button {
   cursor: pointer;
 }
 button[aria-pressed="true"] { color: #fff; background: var(--action); }
+#remove { margin-top: 0.75rem; }
+#delete-ask, #delete-note { margin: 0.75rem 0 0; }
+#delete-ask button { margin-left: 0.5rem; }
+button.danger-outline { color: var(--bad); border-color: var(--bad); }
+button.danger { color: #fff; background: var(--bad); border-color: var(--bad); }
 .drop {
   display: grid;
   gap: 0.75rem;

@@ -81,6 +81,7 @@ let peopleOnly = false;
 
 function historyItem({ taken, camera: cam, label: seen }) {
   const item = document.createElement("li");
+  item.dataset.key = `${cam}/${taken}`;
   const button = document.createElement("button");
   button.type = "button";
   const picture = document.createElement("img");
@@ -103,7 +104,7 @@ function historyItem({ taken, camera: cam, label: seen }) {
     const response = await fetch(picture.src);
     if (!response.ok) return;
     $("check-title").scrollIntoView({ block: "start" });
-    checkFile(new File([await response.blob()], `${taken}.png`));
+    checkFile(new File([await response.blob()], `${taken}.png`), { camera: cam, taken });
   });
   item.append(button);
   return item;
@@ -284,9 +285,59 @@ const VERDICTS = {
 
 let latestCheck = 0;
 
-async function checkFile(file) {
+let checked = null; // {camera, taken} when the picture being checked is one saved in the history
+
+function askDelete(asking) {
+  $("delete").hidden = asking;
+  $("delete-ask").hidden = !asking;
+  if (asking) $("delete-no").focus();
+}
+
+$("delete").addEventListener("click", () => askDelete(true));
+$("delete-no").addEventListener("click", () => {
+  askDelete(false);
+  $("delete").focus();
+});
+$("delete-yes").addEventListener("click", async () => {
+  const target = checked;
+  if (!target) return;
+  const note = $("delete-note");
+  try {
+    const response = await fetch("/api/delete", {
+      method: "POST",
+      headers: { "Content-Type": "application/octet-stream" },
+      body: JSON.stringify(target),
+    });
+    if (target !== checked) return; // another picture was chosen meanwhile
+    if (!response.ok) {
+      note.textContent = (await response.json()).error;
+      note.hidden = false;
+      askDelete(false);
+      return;
+    }
+    const key = `${target.camera}/${target.taken}`;
+    kept.delete(key);
+    $("history").querySelector(`[data-key="${CSS.escape(key)}"]`)?.remove(); // gone now, not at the next refresh
+    latestCheck++; // a check still running must not show the picture again
+    checked = null;
+    $("result").hidden = true;
+    $("remove").hidden = true;
+    note.textContent = "The picture was deleted. This cannot be undone.";
+    note.hidden = false;
+  } catch {
+    note.textContent = "Could not delete. Make sure dashboard.py is running.";
+    note.hidden = false;
+    askDelete(false);
+  }
+});
+
+async function checkFile(file, source = null) {
   if (!file) return;
   const number = ++latestCheck;
+  checked = source;
+  $("remove").hidden = !source;
+  $("delete-note").hidden = true;
+  askDelete(false);
   $("result").hidden = false;
   $("result-image").src = "";
   $("result-image").alt = "";

@@ -54,6 +54,15 @@
           </div>
         </figcaption>
       </figure>
+      <div id="remove" hidden>
+        <button type="button" id="delete" class="danger-outline">Delete this picture</button>
+        <p id="delete-ask" hidden>
+          Delete it permanently? This cannot be undone.
+          <button type="button" id="delete-yes" class="danger">Yes, delete</button>
+          <button type="button" id="delete-no">Keep it</button>
+        </p>
+      </div>
+      <p id="delete-note" role="status" hidden></p>
     </section>
 
     <section class="history" aria-labelledby="history-title">
