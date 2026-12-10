@@ -2,6 +2,7 @@ import argparse
 import itertools
 import os
 import socket
+import threading
 import time
 
 import numpy as np
@@ -76,10 +77,24 @@ def connect_once(address, secret, public_key, report, folder="Downloads", keep=l
         report("disconnected", f"Not connected: {str(err) or type(err).__name__}")
 
 
+def parse_address(text, default_port):
+    """"host" or "host:port" as (host, port)."""
+    host, _, port = text.partition(":")
+    return host, int(port) if port else default_port
+
+
+def watch(address, secret, public_key, folder, report, recorder):
+    """Stay connected to one camera, forever."""
+    while True:
+        connect_once(address, secret, public_key, report, folder, recorder.add)
+        time.sleep(5)
+
+
 def main():
-    parser = argparse.ArgumentParser(description="Receive webcam pictures securely.")
-    parser.add_argument("host", nargs="?", default="127.0.0.1", help="server address")
-    parser.add_argument("--port", type=int, default=5555)
+    parser = argparse.ArgumentParser(description="Receive webcam pictures securely from one or more cameras.")
+    parser.add_argument("hosts", nargs="*", default=["127.0.0.1"],
+                        help="camera addresses, each as HOST or HOST:PORT")
+    parser.add_argument("--port", type=int, default=5555, help="port for addresses without one")
     parser.add_argument("--secret", default="secret.key")
     parser.add_argument("--public", default="signing.pub")
     parser.add_argument("--motion", type=float, default=1.0,
@@ -87,14 +102,32 @@ def main():
     args = parser.parse_args()
     secret = load_secret(args.secret)
     public_key = load_public(args.public)
+    addresses = [parse_address(text, args.port) for text in args.hosts]
+    if len(set(addresses)) != len(addresses):
+        parser.error("the same camera is listed twice")
+    many = len(addresses) > 1
 
-    def report(kind, message):
-        events.record(os.path.join("Downloads", "events.db"), kind, message)
+    detector, in_use = Detector(), threading.Lock()  # the model is not safe to share between threads
 
-    recorder = history.Recorder(os.path.join("Downloads", "history"), args.motion, Detector().label)
-    while True:
-        connect_once((args.host, args.port), secret, public_key, report, keep=recorder.add)
-        time.sleep(5)
+    def label(data):
+        with in_use:
+            return detector.label(data)
+
+    for host, port in addresses:
+        # one camera keeps the old place, so the dashboard finds it; several get a folder each
+        name = f"{host}_{port}"
+        folder = os.path.join("Downloads", name) if many else "Downloads"
+
+        def report(kind, message, name=name):
+            events.record(os.path.join("Downloads", "events.db"), kind, f"{name}: {message}" if many else message)
+
+        recorder = history.Recorder(os.path.join(folder, "history"), args.motion, label)
+        threading.Thread(target=watch, args=((host, port), secret, public_key, folder, report, recorder),
+                         daemon=True).start()
+    try:
+        threading.Event().wait()
+    except KeyboardInterrupt:
+        pass
 
 
 if __name__ == "__main__":
