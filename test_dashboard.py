@@ -213,6 +213,42 @@ class DashboardTest(unittest.TestCase):
                          "Deleted 2 pictures taken 2000 to 5000")
         self.assertEqual(left(five), ["3000.png"])
 
+    def test_a_camera_can_be_renamed(self):
+        five, six = "10.0.0.5_5555", "10.0.0.6_5555"
+        for name in (five, six):
+            os.makedirs(os.path.join(self.path(name), "history"))
+
+        def rename(body, headers=UPLOAD):
+            return self.request("POST", "/api/rename", body if isinstance(body, bytes) else json.dumps(body).encode(),
+                                headers)
+
+        def labels():
+            return {c["name"]: c["label"] for c in self.request("GET", "/api/status")[1]["cameras"]}
+
+        self.assertEqual(labels(), {five: None, six: None})
+        self.assertEqual(rename({"camera": five, "name": "  Front \t door "}), (200, {"name": "Front door"}))
+        self.assertEqual(labels(), {five: "Front door", six: None})
+        event = self.request("GET", "/api/status")[1]["events"][0]
+        self.assertEqual((event["kind"], event["message"]), ("renamed", 'Camera 10.0.0.5_5555 is now called "Front door"'))
+        self.assertEqual(rename({"camera": six, "name": "front DOOR"})[0], 409)  # two cameras, one name
+        self.assertEqual(rename({"camera": five, "name": "FRONT door"})[0], 200)  # its own name, other case
+        self.assertEqual(rename({"camera": six, "name": "Garage"})[0], 200)
+        self.assertEqual(labels(), {five: "FRONT door", six: "Garage"})
+        for bad in ({"camera": "..", "name": "x"}, {"camera": five}, {"camera": five, "name": 5},
+                    {"camera": five, "name": "x" * 41}, {"camera": five, "name": "a\x00b"}, {"name": "x"}, [1], "x",
+                    b"not json"):
+            self.assertEqual(rename(bad)[0], 400, bad)
+        self.assertEqual(rename({"camera": five, "name": "x" * 40})[0], 200)
+        self.assertEqual(rename({"camera": five, "name": "x"}, {"Content-Type": "text/plain"})[0], 415)
+        self.assertEqual(rename({"camera": five, "name": "   "}), (200, {"name": None}))  # empty: the address again
+        self.assertEqual(labels(), {five: None, six: "Garage"})
+        self.assertEqual(rename({"camera": six, "name": "Front door"})[0], 200)  # the name is free again
+        with open(self.path("camera-names.json"), "w") as f:  # a damaged file means no names, not an error
+            f.write("{broken")
+        self.assertEqual(labels(), {five: None, six: None})
+        self.assertEqual(rename({"camera": five, "name": "New"})[0], 200)
+        self.assertEqual(labels(), {five: "New", six: None})
+
     def test_pages_are_served(self):
         for url in ["/", "/app.js", "/style.css"]:
             self.assertEqual(self.request("GET", url)[0], 200)

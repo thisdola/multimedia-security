@@ -34,6 +34,8 @@ let historyCam; // "all" or a camera folder name for the movement history; undef
 let camera; // the folder name of the camera being shown; undefined until the server says
 const withCamera = (path, cam = camera) => (cam === undefined ? path : `${path}?cam=${encodeURIComponent(cam)}`);
 const niceName = (name) => name.replace(/_(\d+)$/, ":$1") || "Camera";
+const labels = new Map(); // camera folder name -> the name given to it on the dashboard
+const displayName = (name) => labels.get(name) || niceName(name);
 
 async function showPicture(received) {
   if (received === shown) return;
@@ -99,11 +101,11 @@ function historyItem({ taken, camera: cam, label: seen }) {
   label.prepend(what);
   if (tiles.size > 1) {
     const where = document.createElement("small");
-    where.textContent = niceName(cam);
+    where.textContent = displayName(cam);
     label.append(where);
   }
   button.append(picture, label);
-  button.setAttribute("aria-label", `${what.textContent}, ${niceName(cam)}: check the picture from ${clock(taken)}`);
+  button.setAttribute("aria-label", `${what.textContent}, ${displayName(cam)}: check the picture from ${clock(taken)}`);
   button.addEventListener("click", async () => {
     if (selecting) return toggleSelected(item.dataset.key, { camera: cam, taken });
     const response = await fetch(picture.src);
@@ -250,6 +252,7 @@ function tile(name) {
 
 function selectCamera(name) {
   if (name === camera) return;
+  $("rename-form").hidden = true;
   camera = name;
   shown = undefined;
   $("live-image").hidden = true;
@@ -262,16 +265,54 @@ function showFilter(cameras) {
   const names = ["all", ...cameras.map((c) => c.name)];
   if (!names.includes(historyCam) && cameras.length > 1) historyCam = "all";
   const select = $("camera-filter");
-  if ([...select.options].map((o) => o.value).join() !== names.join()) {
+  const texts = names.map((name) => (name === "all" ? "All cameras" : displayName(name)));
+  if ([...select.options].map((o) => o.value + o.textContent).join() !== names.map((n, i) => n + texts[i]).join()) {
     select.replaceChildren(...names.map((name) => {
       const option = document.createElement("option");
       option.value = name;
-      option.textContent = name === "all" ? "All cameras" : niceName(name);
+      option.textContent = name === "all" ? "All cameras" : displayName(name);
       return option;
     }));
   }
   if (cameras.length > 1) select.value = historyCam;
 }
+
+$("rename").addEventListener("click", () => {
+  $("rename-input").value = labels.get(camera) || "";
+  $("rename-input").placeholder = niceName(camera);
+  $("rename-note").hidden = true;
+  $("rename-form").hidden = false;
+  $("rename-input").focus();
+});
+$("rename-cancel").addEventListener("click", () => {
+  $("rename-form").hidden = true;
+  $("rename").focus();
+});
+$("rename-form").addEventListener("keydown", (event) => {
+  if (event.key === "Escape") $("rename-cancel").click();
+});
+$("rename-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const target = camera;
+  const note = $("rename-note");
+  try {
+    const response = await fetch("/api/rename", {
+      method: "POST",
+      headers: { "Content-Type": "application/octet-stream" },
+      body: JSON.stringify({ camera: target, name: $("rename-input").value }),
+    });
+    if (!response.ok) {
+      note.textContent = (await response.json()).error;
+      note.hidden = false;
+      return;
+    }
+    $("rename-form").hidden = true; // the next refresh shows the new name, within a second
+    $("rename").focus();
+  } catch {
+    note.textContent = "Could not save. Make sure dashboard.py is running.";
+    note.hidden = false;
+  }
+});
 
 $("camera-filter").addEventListener("change", () => {
   historyCam = $("camera-filter").value; // the next refresh shows it, within a second
@@ -281,7 +322,15 @@ $("camera-filter").addEventListener("change", () => {
 
 async function showTiles(cameras) {
   $("cameras").hidden = cameras.length < 2;
-  setText($("live-title"), cameras.length < 2 ? "Latest picture" : `Latest picture: ${niceName(camera)}`);
+  $("rename").hidden = cameras.length < 2;
+  const given = new Map(cameras.filter((c) => c.label).map((c) => [c.name, c.label]));
+  if (JSON.stringify([...given]) !== JSON.stringify([...labels])) { // renamed: the list shows the old names
+    labels.clear();
+    for (const [name, label] of given) labels.set(name, label);
+    kept.clear();
+    $("history").replaceChildren();
+  }
+  setText($("live-title"), cameras.length < 2 ? "Latest picture" : `Latest picture: ${displayName(camera)}`);
   if (cameras.map((c) => c.name).join() !== [...tiles.keys()].join()) {
     const old = new Map(tiles);
     tiles.clear();
@@ -295,7 +344,7 @@ async function showTiles(cameras) {
       : !picture.genuine ? ["bad", "Not genuine"]
       : picture.age > STALE_AFTER ? ["warn", "Not live"] : ["good", "Live"];
     t.item.dataset.state = state;
-    setText(t.title, niceName(name));
+    setText(t.title, displayName(name));
     setText(t.state, text);
     if (picture && picture.received !== t.received) {
       t.received = picture.received;
