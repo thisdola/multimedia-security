@@ -4,10 +4,13 @@ Run `python dashboard.py` next to client.py and open http://127.0.0.1:8000
 """
 import argparse
 import base64
+import csv
+import datetime
 import io
 import json
 import os
 import time
+import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import re
@@ -24,6 +27,7 @@ from verify import examine
 CAMERA = re.compile(r"[A-Za-z0-9._-]{1,80}")  # a camera's folder name, as client.py makes it
 MAX_UPLOAD = 10_000_000
 MAX_PIXELS = 16_000_000
+MAX_EXPORT = 500_000_000  # bytes of pictures in one export; the zip is built in memory
 SHOWN = 24  # newest history pictures listed on the page
 WEB = Path(__file__).parent / "web"
 FILES = {"/": ("index.html", "text/html; charset=utf-8"),
@@ -35,6 +39,41 @@ def png_data_url(img):
     buffer = io.BytesIO()
     Image.fromarray(img).save(buffer, "PNG")
     return "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode()
+
+
+def history_of(folder, sources, people):
+    """(capture time, camera) of the saved pictures of these cameras, newest first."""
+    kept = sorted(((t, c) for c in sources for t in history.times(os.path.join(folder, c, "history"))), reverse=True)
+    if people:
+        # shortcut: reads every label on each call, index them if the history gets slow
+        kept = [(t, c) for t, c in kept if history.label(os.path.join(folder, c, "history"), t) == "person"]
+    return kept
+
+
+def export_zip(folder, kept):
+    """The saved pictures byte for byte (so they can still be checked), and a list of them. None if too big."""
+    paths = [(t, c, os.path.join(folder, c, "history", f"{t}.png")) for t, c in kept]
+    try:
+        if sum(os.stat(path).st_size for _, _, path in paths) > MAX_EXPORT:
+            return None
+    except OSError:  # one was deleted just now; the next try sees the new list
+        return None
+    table = io.StringIO()
+    writer = csv.writer(table)
+    writer.writerow(["file", "camera", "taken_ms", "taken_utc", "seen (not signed)"])
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_STORED) as archive:  # pictures are already compressed
+        for t, c, path in paths:
+            try:
+                data = Path(path).read_bytes()
+            except OSError:  # removed by the clean-up meanwhile
+                continue
+            name = f"{c}/{t}.png" if c else f"{t}.png"
+            archive.writestr(name, data)
+            when = datetime.datetime.fromtimestamp(t / 1000, datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+            writer.writerow([name, c, t, when, history.label(os.path.join(folder, c, "history"), t) or ""])
+        archive.writestr("pictures.csv", table.getvalue())
+    return out.getvalue()
 
 
 class Server(ThreadingHTTPServer):
@@ -70,12 +109,14 @@ def make_server(port, folder, public, secret):
     class Handler(BaseHTTPRequestHandler):
         timeout = 10
 
-        def reply(self, status, body, content_type="application/json"):
+        def reply(self, status, body, content_type="application/json", headers=()):
             if not isinstance(body, bytes):
                 body = json.dumps(body).encode()
             self.send_response(status)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
+            for name, value in headers:
+                self.send_header(name, value)
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Cross-Origin-Resource-Policy", "same-origin")  # no embedding elsewhere
@@ -114,7 +155,7 @@ def make_server(port, folder, public, secret):
                     except OSError:
                         pass
                 return self.reply(404, {"error": "Not found"})
-            if url.path not in ("/api/status", "/latest.png"):
+            if url.path not in ("/api/status", "/latest.png", "/api/export"):
                 return self.reply(404, {"error": "Not found"})
             if url.path == "/latest.png":
                 data, _ = picture_of(latest)
@@ -122,15 +163,21 @@ def make_server(port, folder, public, secret):
                     return self.reply(404, {"error": "No picture yet"})
                 return self.reply(200, data, "image/png")
             # the history of the camera shown, or with ?filter= of all cameras or one chosen
-            chosen = query.get("filter", [None])[0]
+            chosen = query.get("filter", [None if url.path == "/api/status" else "all"])[0]
             if chosen is not None and chosen != "all" and chosen not in known:
                 return self.reply(404, {"error": "Not found"})
             sources = [cam] if chosen is None else known if chosen == "all" else [chosen]
-            kept = sorted(((t, c) for c in sources for t in history.times(os.path.join(folder, c, "history"))),
-                          reverse=True)
-            if "people" in query:
-                # shortcut: reads every label on each refresh, index them if the history gets slow
-                kept = [(t, c) for t, c in kept if history.label(os.path.join(folder, c, "history"), t) == "person"]
+            kept = history_of(folder, sources, "people" in query)
+            if url.path == "/api/export":
+                if not kept:
+                    return self.reply(404, {"error": "There are no pictures to export."})
+                data = export_zip(folder, kept)
+                if data is None:
+                    return self.reply(413, {"error": "Too many pictures to export at once. Choose one camera."})
+                stamp = time.strftime("%Y%m%d-%H%M%S")
+                label = "people" if "people" in query else "pictures"
+                return self.reply(200, data, "application/zip", [(
+                    "Content-Disposition", f'attachment; filename="{label}-{chosen}-{stamp}.zip"')])
             # shortcut: checks every camera's signature on each refresh, cache by file time for many cameras
             overview = [{"name": c, "picture": picture_of(Path(folder, c, "filenameDec.png"))[1]} for c in known]
             self.reply(200, {"camera": cam, "cameras": overview,
