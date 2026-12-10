@@ -32,6 +32,19 @@ movement history.
 Without the batch files (any system): `pip install -r requirements.txt`, then
 `python run.py camera` and `python run.py viewer ADDRESS`. The port is 5555.
 
+## Raspberry Pi camera
+
+The camera computer can be a Raspberry Pi with its ribbon-cable camera (or a USB webcam):
+
+    sudo apt install python3-picamera2 python3-venv
+    python3 -m venv --system-site-packages .venv
+    .venv/bin/pip install -r requirements.txt
+    .venv/bin/python run.py camera
+
+`--camera pi`, `webcam` or `auto` (default: the Pi camera if there is one) can be given to
+`server_enchanced.py`. The Pi camera is read at 640x480. Copy `secret.key` and `signing.pub` to the
+viewer as usual. This path is tested only with a stand-in for `picamera2`, not on real hardware.
+
 ## Dashboard
 
 On the client computer, while `client.py` is running, start in a second terminal:
