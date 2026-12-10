@@ -23,7 +23,8 @@ Both need Python and this folder (on GitHub: Code, then Download ZIP), on the sa
 3. **Viewer computer:** double-click `viewer.bat` and type the camera's address. Next time,
    press Enter to keep it or type a new one.
 
-Several cameras: `python client.py ADDRESS1 ADDRESS2:6000 ...` (each `HOST` or `HOST:PORT`, all
+Several cameras: `viewer.bat ADDRESS1 ADDRESS2:6000` (or `python run.py viewer ADDRESS1 ADDRESS2:6000`,
+or type the addresses with spaces between them when it asks), or `python client.py ADDRESS1 ADDRESS2:6000 ...` (each `HOST` or `HOST:PORT`, all
 using the same `secret.key` and `signing.pub`). With more than one, each camera's pictures and
 history go in `Downloads/HOST_PORT/`, and events in the log start with that name. The dashboard
 lists every camera as a tile (picture, Live or Not live); select one to see its latest picture and
