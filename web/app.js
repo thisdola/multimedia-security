@@ -35,6 +35,20 @@ let camera; // the folder name of the camera being shown; undefined until the se
 const withCamera = (path, cam = camera) => (cam === undefined ? path : `${path}?cam=${encodeURIComponent(cam)}`);
 const niceName = (name) => name.replace(/_(\d+)$/, ":$1") || "Camera";
 const labels = new Map(); // camera folder name -> the name given to it on the dashboard
+const turns = new Map(); // camera folder name -> degrees clockwise its pictures are shown turned
+
+function thumb(image) { // a dark frame, so a turned picture has dark bars like the big one
+  const frame = document.createElement("span");
+  frame.className = "thumb";
+  frame.append(image);
+  return frame;
+}
+
+function turn(image, cam) {
+  const degrees = turns.get(cam) || 0;
+  image.style.setProperty("--turn", `${degrees}deg`);
+  image.style.setProperty("--fit", degrees % 180 ? "0.75" : "1");
+}
 const displayName = (name) => labels.get(name) || niceName(name);
 
 async function showPicture(received) {
@@ -92,6 +106,7 @@ function historyItem({ taken, camera: cam, label: seen }) {
   button.type = "button";
   const picture = document.createElement("img");
   picture.src = withCamera(`/history/${taken}.png`, cam);
+  turn(picture, cam);
   picture.alt = "";
   picture.loading = "lazy";
   const label = document.createElement("span");
@@ -104,7 +119,7 @@ function historyItem({ taken, camera: cam, label: seen }) {
     where.textContent = displayName(cam);
     label.append(where);
   }
-  button.append(picture, label);
+  button.append(thumb(picture), label);
   button.setAttribute("aria-label", `${what.textContent}, ${displayName(cam)}: check the picture from ${clock(taken)}`);
   button.addEventListener("click", async () => {
     if (selecting) return toggleSelected(item.dataset.key, { camera: cam, taken });
@@ -244,7 +259,7 @@ function tile(name) {
   const title = document.createElement("strong");
   const state = document.createElement("em");
   text.append(title, state);
-  button.append(image, text);
+  button.append(thumb(image), text);
   button.addEventListener("click", () => selectCamera(name));
   item.append(button);
   return { item, button, image, title, state };
@@ -276,6 +291,33 @@ function showFilter(cameras) {
   }
   if (cameras.length > 1) select.value = historyCam;
 }
+
+$("rotate").addEventListener("click", async () => {
+  const target = camera;
+  if (target === undefined) return;
+  const before = turns.get(target) || 0;
+  const next = (before + 90) % 360;
+  if (next) turns.set(target, next);
+  else turns.delete(target);
+  turn($("live-image"), target); // at once; the next refresh confirms it
+  for (const item of kept.values()) if (item.dataset.camera === target) turn(item.querySelector("img"), target);
+  const tile = tiles.get(target);
+  if (tile) turn(tile.image, target);
+  try {
+    const response = await fetch("/api/rotate", {
+      method: "POST",
+      headers: { "Content-Type": "application/octet-stream" },
+      body: JSON.stringify({ camera: target, degrees: next }),
+    });
+    if (!response.ok) throw new Error();
+  } catch { // not saved, so go back
+    if (before) turns.set(target, before);
+    else turns.delete(target);
+    turn($("live-image"), target);
+    for (const item of kept.values()) if (item.dataset.camera === target) turn(item.querySelector("img"), target);
+    if (tile) turn(tile.image, target);
+  }
+});
 
 $("rename").addEventListener("click", () => {
   $("rename-input").value = labels.get(camera) || "";
@@ -323,6 +365,13 @@ $("camera-filter").addEventListener("change", () => {
 async function showTiles(cameras) {
   $("cameras").hidden = cameras.length < 2;
   $("rename").hidden = cameras.length < 2;
+  const turned = new Map(cameras.filter((c) => c.rotation).map((c) => [c.name, c.rotation]));
+  if (JSON.stringify([...turned]) !== JSON.stringify([...turns])) {
+    turns.clear();
+    for (const [name, degrees] of turned) turns.set(name, degrees);
+    for (const item of kept.values()) turn(item.querySelector("img"), item.dataset.camera);
+  }
+  turn($("live-image"), camera);
   const given = new Map(cameras.filter((c) => c.label).map((c) => [c.name, c.label]));
   if (JSON.stringify([...given]) !== JSON.stringify([...labels])) { // renamed: the list shows the old names
     labels.clear();
@@ -345,6 +394,7 @@ async function showTiles(cameras) {
       : picture.age > STALE_AFTER ? ["warn", "Not live"] : ["good", "Live"];
     t.item.dataset.state = state;
     setText(t.title, displayName(name));
+    turn(t.image, name);
     setText(t.state, text);
     if (picture && picture.received !== t.received) {
       t.received = picture.received;

@@ -27,6 +27,8 @@ from verify import examine
 CAMERA = re.compile(r"[A-Za-z0-9._-]{1,80}")  # a camera's folder name, as client.py makes it
 MAX_UPLOAD = 10_000_000
 MAX_PIXELS = 16_000_000
+ROTATIONS_FILE = "camera-rotations.json"  # {camera folder: degrees clockwise} for how the pictures are shown
+TURNS = (90, 180, 270)
 NAMES_FILE = "camera-names.json"  # in the folder of the cameras: {camera folder: name shown}
 MAX_NAME = 40
 MAX_DELETE = 500  # pictures in one delete request
@@ -53,13 +55,34 @@ def history_of(folder, sources, people):
     return kept
 
 
-def read_names(folder):
-    """The names given to cameras, by camera folder. Anything unreadable counts as none."""
+def read_settings(folder, file, valid):
+    """A {camera folder: value} file of the dashboard. Anything unreadable counts as none."""
     try:
-        data = json.loads(Path(folder, NAMES_FILE).read_text(encoding="utf-8"))
+        data = json.loads(Path(folder, file).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
-    return {c: n for c, n in data.items() if isinstance(n, str)} if isinstance(data, dict) else {}
+    return {c: v for c, v in data.items() if valid(v)} if isinstance(data, dict) else {}
+
+
+def read_names(folder):
+    """The names given to cameras, by camera folder."""
+    return read_settings(folder, NAMES_FILE, lambda v: isinstance(v, str))
+
+
+def read_rotations(folder):
+    """How far each camera's pictures are turned when shown, clockwise."""
+    return read_settings(folder, ROTATIONS_FILE, lambda v: type(v) is int and v in TURNS)
+
+
+def save_settings(folder, file, data):
+    """Write a settings file in one step. False if Windows refuses because it is being read."""
+    path = Path(folder, file)
+    try:
+        path.with_suffix(".tmp").write_text(json.dumps(data), encoding="utf-8")
+        os.replace(path.with_suffix(".tmp"), path)
+    except OSError:
+        return False
+    return True
 
 
 def remove_picture(folder, cam, taken):
@@ -208,8 +231,9 @@ def make_server(port, folder, public, secret):
                     "Content-Disposition", f'attachment; filename="{label}-{chosen}-{stamp}.zip"')])
             # shortcut: checks every camera's signature on each refresh, cache by file time for many cameras
             names = read_names(folder)
-            overview = [{"name": c, "label": names.get(c), "picture": picture_of(Path(folder, c, "filenameDec.png"))[1]}
-                        for c in known]
+            turns = read_rotations(folder)
+            overview = [{"name": c, "label": names.get(c), "rotation": turns.get(c, 0),
+                         "picture": picture_of(Path(folder, c, "filenameDec.png"))[1]} for c in known]
             self.reply(200, {"camera": cam, "cameras": overview,
                              "picture": next(o["picture"] for o in overview if o["name"] == cam),
                              "events": events.recent(log),
@@ -221,7 +245,7 @@ def make_server(port, folder, public, secret):
         def do_POST(self):
             if not self.local_request():
                 return
-            if self.path not in ("/api/verify", "/api/delete", "/api/rename"):
+            if self.path not in ("/api/verify", "/api/delete", "/api/rename", "/api/rotate"):
                 return self.reply(404, {"error": "Not found"})
             # other websites cannot send this type without permission, which we never give
             if self.headers.get("Content-Type") != "application/octet-stream":
@@ -237,6 +261,8 @@ def make_server(port, folder, public, secret):
                 return self.delete(data)
             if self.path == "/api/rename":
                 return self.rename(data)
+            if self.path == "/api/rotate":
+                return self.rotate(data)
             try:
                 with Image.open(io.BytesIO(data)) as picture:
                     if picture.width * picture.height > MAX_PIXELS:
@@ -269,15 +295,32 @@ def make_server(port, folder, public, secret):
                 names[cam] = name
             else:
                 names.pop(cam, None)
-            path = Path(folder, NAMES_FILE)
-            try:
-                path.with_suffix(".tmp").write_text(json.dumps(names), encoding="utf-8")
-                os.replace(path.with_suffix(".tmp"), path)
-            except OSError:  # Windows refuses while the file is being read
+            if not save_settings(folder, NAMES_FILE, names):
                 return self.reply(409, {"error": "Could not save the name. Try again."})
             events.record(log, "renamed", f'Camera {cam or "1"} is now called "{name}"' if name
                           else f'Camera {cam or "1"} is called by its address again')
             self.reply(200, {"name": name or None})
+
+        def rotate(self, data):
+            """Show a camera's pictures turned clockwise by 90, 180 or 270 degrees, or 0 for as taken.
+            Only how they are shown: the saved files are never changed, so their signatures stay valid."""
+            try:
+                request = json.loads(data)
+                cam, degrees = request["camera"], request["degrees"]
+                if cam not in cameras(folder) or type(degrees) is not int or degrees not in (0, *TURNS):
+                    raise ValueError
+            except (ValueError, KeyError, TypeError):
+                return self.reply(400, {"error": "Choose 0, 90, 180 or 270 degrees."})
+            turns = read_rotations(folder)
+            if degrees:
+                turns[cam] = degrees
+            else:
+                turns.pop(cam, None)
+            if not save_settings(folder, ROTATIONS_FILE, turns):
+                return self.reply(409, {"error": "Could not save the turn. Try again."})
+            events.record(log, "rotated", f'Pictures of camera {cam or "1"} are shown turned {degrees} degrees' if degrees
+                          else f'Pictures of camera {cam or "1"} are shown as taken')
+            self.reply(200, {"degrees": degrees})
 
         def delete(self, data):
             """Delete saved pictures (and their labels): one as {camera, taken}, or {pictures: [...]}. Permanent."""

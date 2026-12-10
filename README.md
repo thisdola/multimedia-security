@@ -79,6 +79,11 @@ empty name goes back to the address. Names are kept in `Downloads/camera-names.j
 characters, no two cameras alike). Only the dashboard shows them: folders and the event log's
 connection messages still use the address.
 
+If a camera is mounted sideways or upside down, select it and press **Rotate** (each press turns its
+pictures another quarter turn clockwise; the setting is kept in `Downloads/camera-rotations.json`).
+This only changes how the dashboard shows that camera's live picture, tile and history thumbnails.
+The saved pictures, the check panel, exports and signatures are not changed.
+
 To delete a picture, select it in the list and press **Delete this picture**, then confirm. It
 removes the file and its label from this computer for good (the dashboard logs it under "What
 happened"). Copies you exported, or the 7-day clean-up, are not affected.

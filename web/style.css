@@ -38,7 +38,11 @@ main {
 .check h2 { display: flex; align-items: center; }
 figure { margin: 0.75rem 0 0; }
 .frame { background: var(--ink); display: grid; place-items: center; min-height: 12rem; }
-.live .frame { aspect-ratio: 4 / 3; }
+.live .frame { aspect-ratio: 4 / 3; overflow: hidden; }
+/* turned only on screen; the pictures keep their pixels and signatures. Pictures are 4:3, so a quarter turn fits at 3/4 */
+.thumb { display: block; overflow: hidden; background: var(--ink); }
+#history .thumb, #tiles .thumb { padding: 0; }
+#live-image, #tiles img, #history img { transform: rotate(var(--turn, 0deg)) scale(var(--fit, 1)); }
 .frame img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .frame p { color: #fff; padding: 1rem; text-align: center; }
 .seal { display: flex; gap: 0.75rem; padding: 0.875rem 1rem; color: #fff; background: var(--idle); }
