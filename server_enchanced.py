@@ -29,6 +29,54 @@ def open_webcam():
     return capture
 
 
+class PiCapture:
+    """A Raspberry Pi camera that reads like an OpenCV capture."""
+
+    def __init__(self, camera):
+        self.camera = camera
+
+    def read(self):
+        try:
+            return True, self.camera.capture_array()
+        except (OSError, RuntimeError):
+            return False, None
+
+    def release(self):
+        self.camera.stop()
+        self.camera.close()
+
+
+def open_picamera():
+    """The Raspberry Pi camera on the ribbon cable (needs picamera2, which apt installs)."""
+    try:
+        from picamera2 import Picamera2
+    except ImportError:
+        raise OSError("picamera2 is missing: sudo apt install python3-picamera2, "
+                      "and make the .venv with --system-site-packages") from None
+    if not Picamera2.global_camera_info():
+        raise OSError("no Raspberry Pi camera found")
+    camera = Picamera2()
+    # picamera2's "RGB888" is blue, green, red in memory, the order OpenCV and prepare() expect
+    camera.configure(camera.create_video_configuration(main={"size": (640, 480), "format": "RGB888"}))
+    camera.start()
+    return PiCapture(camera)
+
+
+def pick_opener(choice):
+    """"webcam", "pi", or "auto": a Raspberry Pi camera if there is one, otherwise the webcam."""
+    if choice == "webcam":
+        return open_webcam
+    if choice == "pi":
+        return open_picamera
+
+    def auto():
+        try:
+            return open_picamera()
+        except OSError:
+            return open_webcam()
+    return auto
+
+
 class Camera:
     """Reads the webcam all the time in the background, so an old picture is never sent."""
 
@@ -79,8 +127,8 @@ class Camera:
         self.thread.join(5)
 
 
-def start_camera(warm_up=2):
-    cam = Camera()
+def start_camera(warm_up=2, opener=open_webcam):
+    cam = Camera(opener)
     try:
         cam.next_frame()
     except OSError:
@@ -146,6 +194,8 @@ def main():
     parser.add_argument("--secret", default="secret.key")
     parser.add_argument("--signing-key", default="signing.key")
     parser.add_argument("--interval", type=float, default=1.0, help="seconds between pictures")
+    parser.add_argument("--camera", choices=["auto", "webcam", "pi"], default="auto",
+                        help="pi = Raspberry Pi ribbon camera, webcam = USB or built-in, auto = pi if found")
     args = parser.parse_args()
     if not 0 <= args.interval <= 30:  # the client gives up after 60 s without a picture
         parser.error("--interval must be between 0 and 30 seconds")
@@ -165,13 +215,15 @@ def main():
         Image.fromarray(frame[:, :, ::-1]).save("filename.png")  # OpenCV gives blue, green, red
         return prepare_image("filename.png", secret, signing_key)
 
+    opener = pick_opener(args.camera)
+
     # shortcut: one client at a time, add a thread per client if several must watch at once
     with socket.create_server((args.host, args.port)) as server:
         print(f"[SERVER] Listening on {args.host}:{args.port}")
         while True:
             conn, address = server.accept()
             print(f"[SERVER] Client connected: {address[0]}")
-            handle_client(conn, secret, start_camera, prepare, args.interval)
+            handle_client(conn, secret, lambda: start_camera(opener=opener), prepare, args.interval)
 
 
 if __name__ == "__main__":

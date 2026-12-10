@@ -30,7 +30,12 @@ class ClientTest(unittest.TestCase):
             Path("secret.key").write_bytes(secret)
             create_keys("signing.key", "signing.pub")
             signing = load_private("signing.key")
-            ports = []
+            ports, threads, stop = [], [], threading.Event()
+
+            def next_image(path):
+                if stop.is_set():
+                    raise ConnectionError("test over")
+                return prepare_image(path, secret, signing)
 
             def camera(seed):
                 path = os.path.join(work, f"cam{seed}.png")
@@ -44,10 +49,11 @@ class ClientTest(unittest.TestCase):
                     conn, _ = server.accept()
                     with conn:
                         try:
-                            serve_client(conn, secret, lambda: prepare_image(path, secret, signing), interval=0.2)
+                            serve_client(conn, secret, lambda: next_image(path), interval=0.2)
                         except (OSError, ValueError):
                             pass
-                threading.Thread(target=serve, daemon=True).start()
+                threads.append(threading.Thread(target=serve, daemon=True))
+                threads[-1].start()
 
             camera(1)
             camera(2)
@@ -63,6 +69,9 @@ class ClientTest(unittest.TestCase):
             finally:
                 client.kill()  # it holds the folder, which Windows will not delete
                 client.wait()
+                stop.set()  # the cameras use files in this folder, which Windows will not delete
+                for thread in threads:
+                    thread.join(10)
                 os.chdir(HERE)
             self.assertTrue(found)
 
