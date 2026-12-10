@@ -249,6 +249,49 @@ class DashboardTest(unittest.TestCase):
         self.assertEqual(rename({"camera": five, "name": "New"})[0], 200)
         self.assertEqual(labels(), {five: "New", six: None})
 
+    def test_a_cameras_pictures_can_be_shown_turned_without_changing_them(self):
+        five, six = "10.0.0.5_5555", "10.0.0.6_5555"
+        for name in (five, six):
+            os.makedirs(os.path.join(self.path(name), "history"))
+        with open(os.path.join(self.path(five), "filenameDec.png"), "wb") as f:
+            f.write(self.genuine)
+
+        def rotate(body, headers=UPLOAD):
+            return self.request("POST", "/api/rotate", body if isinstance(body, bytes) else json.dumps(body).encode(),
+                                headers)
+
+        def turns():
+            return {c["name"]: c["rotation"] for c in self.request("GET", "/api/status")[1]["cameras"]}
+
+        self.assertEqual(turns(), {five: 0, six: 0})
+        self.assertEqual(rotate({"camera": five, "degrees": 90}), (200, {"degrees": 90}))
+        self.assertEqual(rotate({"camera": six, "degrees": 270})[0], 200)
+        self.assertEqual(turns(), {five: 90, six: 270})
+        event = self.request("GET", "/api/status")[1]["events"][0]
+        self.assertEqual((event["kind"], event["message"]),
+                         ("rotated", "Pictures of camera 10.0.0.6_5555 are shown turned 270 degrees"))
+        # only the display changes: the saved picture is the same bytes and still genuine
+        self.assertEqual(self.request("GET", f"/latest.png?cam={five}")[1], self.genuine)
+        self.assertTrue(self.request("GET", f"/api/status?cam={five}")[1]["picture"]["genuine"])
+        for bad in ({"camera": five, "degrees": 45}, {"camera": five, "degrees": 360}, {"camera": five, "degrees": -90},
+                    {"camera": five, "degrees": "90"}, {"camera": five, "degrees": 90.0}, {"camera": five, "degrees": True},
+                    {"camera": "..", "degrees": 90}, {"camera": five}, {"degrees": 90}, [1], "x", b"not json"):
+            self.assertEqual(rotate(bad)[0], 400, bad)
+        self.assertEqual(rotate({"camera": five, "degrees": 90}, {"Content-Type": "text/plain"})[0], 415)
+        self.assertEqual(turns(), {five: 90, six: 270})
+        self.assertEqual(rotate({"camera": five, "degrees": 0}), (200, {"degrees": 0}))  # as taken again
+        self.assertEqual(turns(), {five: 0, six: 270})
+        self.assertEqual(self.request("GET", "/api/status")[1]["events"][0]["message"],
+                         "Pictures of camera 10.0.0.5_5555 are shown as taken")
+        with open(self.path("camera-rotations.json"), "w") as f:  # unusable values mean as taken, not an error
+            json.dump({five: 45, six: "90"}, f)
+        self.assertEqual(turns(), {five: 0, six: 0})
+        with open(self.path("camera-rotations.json"), "w") as f:
+            f.write("{broken")
+        self.assertEqual(turns(), {five: 0, six: 0})
+        self.assertEqual(rotate({"camera": five, "degrees": 180})[0], 200)
+        self.assertEqual(turns(), {five: 180, six: 0})
+
     def test_pages_are_served(self):
         for url in ["/", "/app.js", "/style.css"]:
             self.assertEqual(self.request("GET", url)[0], 200)
