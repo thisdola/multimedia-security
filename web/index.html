@@ -59,7 +59,12 @@
     <section class="history" aria-labelledby="history-title">
       <div class="heading">
         <h2 id="history-title">When something moved</h2>
-        <button type="button" id="people" aria-pressed="false">Only people</button>
+        <div class="tools">
+          <label id="filter-label" hidden>Camera
+            <select id="camera-filter"></select>
+          </label>
+          <button type="button" id="people" aria-pressed="false">Only people</button>
+        </div>
       </div>
       <p id="history-note">Pictures are kept here when something moves in view.</p>
       <ul id="history"></ul>
