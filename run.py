@@ -3,6 +3,7 @@
     python run.py             everything on this computer
     python run.py camera      on the computer with the webcam
     python run.py viewer      on the computer you watch from
+    python run.py viewer ADDRESS1 ADDRESS2 ...   watch several cameras
 """
 import argparse
 import os
@@ -80,12 +81,22 @@ def lan_address():
     return address
 
 
+def split_addresses(value):
+    """A list of addresses from "a b", "a,b" or ["a", "b"]."""
+    if isinstance(value, str):
+        value = [value]
+    return [name for text in value or [] for name in text.replace(",", " ").split()]
+
+
 def plan(role, address):
     """What to start for a role: first program, the others, the file to wait for, the message."""
     if role != "viewer":
         check_not_viewer_folder("signing.key", "signing.pub")
     if role == "camera":
-        address = address or lan_address()
+        given = split_addresses(address)
+        if len(given) > 1:
+            raise SystemExit("A camera computer has one address. Give several only to the viewer.")
+        address = given[0] if given else lan_address()
         message = (f"The camera computer is ready at address {address}\n"
                    f"Copy {KEYS[0]} and {KEYS[1]} to the viewer's folder (USB stick), then run viewer.bat there.\n"
                    "If Windows Firewall asks, allow access on private networks.\n"
@@ -97,21 +108,23 @@ def plan(role, address):
         if missing:
             raise SystemExit(f"Copy {' and '.join(missing)} from the camera computer into this folder first.")
         saved = Path(ADDRESS_FILE)
-        if not address:
+        addresses = split_addresses(address)
+        if not addresses:
             previous = saved.read_text().strip() if saved.exists() else ""
             hint = f"[{previous}] (Enter keeps it)" if previous else "(shown in its window)"
             try:
-                address = input(f"Address of the camera computer {hint}: ").strip() or previous
+                text = input(f"Address of the camera computer, or several with spaces between {hint}: ")
             except EOFError:  # no keyboard attached
-                address = previous
-        if not address:
+                text = ""
+            addresses = split_addresses(text or previous)
+        if not addresses:
             raise SystemExit("No address given.")
-        saved.write_text(address)
-        message = f"Watching the camera at {address}.\nDashboard: {URL}"
+        saved.write_text(" ".join(addresses))
+        message = f"Watching the camera{'s' if len(addresses) > 1 else ''} at {', '.join(addresses)}.\nDashboard: {URL}"
         if os.path.exists("signing.key"):
             message += ("\nNote: signing.key is in this folder. Unless this is also the camera computer,\n"
                         "delete it here: whoever has it can fake your pictures.")
-        return ["client.py", address], [["dashboard.py"]], "signing.pub", message
+        return ["client.py", *addresses], [["dashboard.py"]], "signing.pub", message
     message = f"Dashboard: {URL}\nThe camera is on."
     return ["server_enchanced.py"], [["client.py"], ["dashboard.py"]], "signing.pub", message
 
@@ -119,7 +132,8 @@ def plan(role, address):
 def main():
     parser = argparse.ArgumentParser(description="Start the programs with one command.")
     parser.add_argument("role", nargs="?", choices=["both", "camera", "viewer"], default="both")
-    parser.add_argument("address", nargs="?", help="the camera computer's network address")
+    parser.add_argument("address", nargs="*", help="the camera computer's network address "
+                        "(the viewer accepts several)")
     parser.add_argument("--no-browser", action="store_true", help="do not open the dashboard")
     args = parser.parse_args()
     os.chdir(Path(__file__).parent)

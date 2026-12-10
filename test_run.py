@@ -83,6 +83,22 @@ class RoleTest(unittest.TestCase):
         with open(ADDRESS_FILE) as f:
             self.assertEqual(f.read(), "192.168.1.30")
 
+    def test_viewer_watches_several_cameras(self):
+        for name in KEYS:
+            open(name, "w").close()
+        expected = ["client.py", "192.168.1.20", "192.168.1.21:6000"]
+        self.assertEqual(plan("viewer", ["192.168.1.20", "192.168.1.21:6000"])[0], expected)
+        with open(ADDRESS_FILE) as f:
+            self.assertEqual(f.read(), "192.168.1.20 192.168.1.21:6000")
+        with mock.patch("builtins.input", return_value=""):  # Enter keeps both
+            self.assertEqual(plan("viewer", [])[0], expected)
+        with mock.patch("builtins.input", return_value="10.0.0.1, 10.0.0.2"):
+            self.assertEqual(plan("viewer", None)[0], ["client.py", "10.0.0.1", "10.0.0.2"])
+
+    def test_a_camera_computer_has_one_address(self):
+        with self.assertRaises(SystemExit):
+            plan("camera", ["192.168.1.20", "192.168.1.21"])
+
 
 if __name__ == "__main__":
     unittest.main()
