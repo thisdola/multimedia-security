@@ -26,7 +26,8 @@ Both need Python and this folder (on GitHub: Code, then Download ZIP), on the sa
 Several cameras: `python client.py ADDRESS1 ADDRESS2:6000 ...` (each `HOST` or `HOST:PORT`, all
 using the same `secret.key` and `signing.pub`). With more than one, each camera's pictures and
 history go in `Downloads/HOST_PORT/`, and events in the log start with that name. The dashboard
-shows one camera at a time: `python dashboard.py --folder Downloads/HOST_PORT`.
+lists every camera as a tile (picture, Live or Not live); select one to see its latest picture and
+movement history.
 
 Without the batch files (any system): `pip install -r requirements.txt`, then
 `python run.py camera` and `python run.py viewer ADDRESS`. The port is 5555.

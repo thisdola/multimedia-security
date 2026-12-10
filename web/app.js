@@ -30,11 +30,15 @@ function ago(seconds) {
 let paused = false;
 let shown;
 let logged = "";
+let camera; // the folder name of the camera being shown; undefined until the server says
+const withCamera = (path, cam = camera) => (cam === undefined ? path : `${path}?cam=${encodeURIComponent(cam)}`);
+const niceName = (name) => name.replace(/_(\d+)$/, ":$1") || "Camera";
 
 async function showPicture(received) {
   if (received === shown) return;
-  const response = await fetch("/latest.png");
-  if (!response.ok) return;
+  const asked = camera;
+  const response = await fetch(withCamera("/latest.png"));
+  if (!response.ok || asked !== camera) return;
   const old = $("live-image").src;
   $("live-image").src = URL.createObjectURL(await response.blob());
   if (old) URL.revokeObjectURL(old);
@@ -75,11 +79,12 @@ const NAMES = { person: "Person", cat: "Cat", dog: "Dog", car: "Car" };
 let peopleOnly = false;
 
 function historyItem({ taken, label: seen }) {
+  const cam = camera;
   const item = document.createElement("li");
   const button = document.createElement("button");
   button.type = "button";
   const picture = document.createElement("img");
-  picture.src = `/history/${taken}.png`;
+  picture.src = withCamera(`/history/${taken}.png`, cam);
   picture.alt = "";
   picture.loading = "lazy";
   const label = document.createElement("span");
@@ -102,7 +107,7 @@ function historyItem({ taken, label: seen }) {
 function showHistory(entries, total) {
   setText($("history-note"), total === 0
     ? (peopleOnly ? "No pictures with a person in them." : "Pictures are kept here when something moves in view.")
-    : `Showing ${entries.length} of ${total}. Select one to check it. All are in Downloads/history.`);
+    : `Showing ${entries.length} of ${total}. Select one to check it. All are kept on this computer.`);
   if (entries.map((e) => e.taken).join() === [...kept.keys()].join()) return;
   const items = entries.map((e) => [e.taken, kept.get(e.taken) || historyItem(e)]);
   kept.clear();
@@ -110,13 +115,83 @@ function showHistory(entries, total) {
   $("history").replaceChildren(...kept.values());
 }
 
+const tiles = new Map(); // camera folder name -> {item, image, name, state, received}
+
+function tile(name) {
+  const item = document.createElement("li");
+  const button = document.createElement("button");
+  button.type = "button";
+  const image = document.createElement("img");
+  image.alt = "";
+  const text = document.createElement("span");
+  const title = document.createElement("strong");
+  const state = document.createElement("em");
+  text.append(title, state);
+  button.append(image, text);
+  button.addEventListener("click", () => selectCamera(name));
+  item.append(button);
+  return { item, button, image, title, state };
+}
+
+function selectCamera(name) {
+  if (name === camera) return;
+  camera = name;
+  shown = undefined;
+  kept.clear();
+  $("history").replaceChildren();
+  $("live-image").hidden = true;
+  $("empty").hidden = false;
+  for (const [key, t] of tiles) t.button.setAttribute("aria-pressed", String(key === camera));
+}
+
+async function showTiles(cameras) {
+  $("cameras").hidden = cameras.length < 2;
+  setText($("live-title"), cameras.length < 2 ? "Latest picture" : `Latest picture: ${niceName(camera)}`);
+  if (cameras.map((c) => c.name).join() !== [...tiles.keys()].join()) {
+    const old = new Map(tiles);
+    tiles.clear();
+    for (const { name } of cameras) tiles.set(name, old.get(name) || tile(name));
+    $("tiles").replaceChildren(...[...tiles.values()].map((t) => t.item));
+  }
+  for (const { name, picture } of cameras) {
+    const t = tiles.get(name);
+    t.button.setAttribute("aria-pressed", String(name === camera));
+    const [state, text] = !picture ? ["idle", "Waiting"]
+      : !picture.genuine ? ["bad", "Not genuine"]
+      : picture.age > STALE_AFTER ? ["warn", "Not live"] : ["good", "Live"];
+    t.item.dataset.state = state;
+    setText(t.title, niceName(name));
+    setText(t.state, text);
+    if (picture && picture.received !== t.received) {
+      t.received = picture.received;
+      const response = await fetch(withCamera("/latest.png", name));
+      if (response.ok) {
+        const old = t.image.src;
+        t.image.src = URL.createObjectURL(await response.blob());
+        if (old) URL.revokeObjectURL(old);
+      }
+    }
+  }
+}
+
 async function refresh() {
   try {
     const wanted = peopleOnly;
-    const status = await (await fetch(wanted ? "/api/status?people" : "/api/status")).json();
+    const asked = camera;
+    const query = new URLSearchParams();
+    if (asked !== undefined) query.set("cam", asked);
+    if (wanted) query.set("people", "");
+    const response = await fetch(`/api/status?${query}`);
+    if (!response.ok) { // the camera we were showing is gone
+      camera = undefined;
+      return setTimeout(refresh, 1000);
+    }
+    const status = await response.json();
+    if (camera === undefined) camera = status.camera;
     showEvents(status.events);
-    if (wanted === peopleOnly) showHistory(status.history, status.history_total);
-    if (!paused) {
+    await showTiles(status.cameras);
+    if (wanted === peopleOnly && asked === camera) showHistory(status.history, status.history_total);
+    if (!paused && asked === camera) {
       if (status.picture) await showPicture(status.picture.received);
       showLive(status.picture);
     }
