@@ -30,6 +30,7 @@ function ago(seconds) {
 let paused = false;
 let shown;
 let logged = "";
+let historyCam; // "all" or a camera folder name for the movement history; undefined until cameras are known
 let camera; // the folder name of the camera being shown; undefined until the server says
 const withCamera = (path, cam = camera) => (cam === undefined ? path : `${path}?cam=${encodeURIComponent(cam)}`);
 const niceName = (name) => name.replace(/_(\d+)$/, ":$1") || "Camera";
@@ -78,8 +79,7 @@ const kept = new Map(); // capture time -> list item, so pictures are not loaded
 const NAMES = { person: "Person", cat: "Cat", dog: "Dog", car: "Car" };
 let peopleOnly = false;
 
-function historyItem({ taken, label: seen }) {
-  const cam = camera;
+function historyItem({ taken, camera: cam, label: seen }) {
   const item = document.createElement("li");
   const button = document.createElement("button");
   button.type = "button";
@@ -92,8 +92,13 @@ function historyItem({ taken, label: seen }) {
   const what = document.createElement("strong");
   what.textContent = NAMES[seen] || "Movement";
   label.prepend(what);
+  if (tiles.size > 1) {
+    const where = document.createElement("small");
+    where.textContent = niceName(cam);
+    label.append(where);
+  }
   button.append(picture, label);
-  button.setAttribute("aria-label", `${what.textContent}: check the picture from ${clock(taken)}`);
+  button.setAttribute("aria-label", `${what.textContent}, ${niceName(cam)}: check the picture from ${clock(taken)}`);
   button.addEventListener("click", async () => {
     const response = await fetch(picture.src);
     if (!response.ok) return;
@@ -108,8 +113,9 @@ function showHistory(entries, total) {
   setText($("history-note"), total === 0
     ? (peopleOnly ? "No pictures with a person in them." : "Pictures are kept here when something moves in view.")
     : `Showing ${entries.length} of ${total}. Select one to check it. All are kept on this computer.`);
-  if (entries.map((e) => e.taken).join() === [...kept.keys()].join()) return;
-  const items = entries.map((e) => [e.taken, kept.get(e.taken) || historyItem(e)]);
+  const key = (e) => `${e.camera}/${e.taken}`;
+  if (entries.map(key).join() === [...kept.keys()].join()) return;
+  const items = entries.map((e) => [key(e), kept.get(key(e)) || historyItem(e)]);
   kept.clear();
   for (const [taken, item] of items) kept.set(taken, item);
   $("history").replaceChildren(...kept.values());
@@ -137,12 +143,32 @@ function selectCamera(name) {
   if (name === camera) return;
   camera = name;
   shown = undefined;
-  kept.clear();
-  $("history").replaceChildren();
   $("live-image").hidden = true;
   $("empty").hidden = false;
   for (const [key, t] of tiles) t.button.setAttribute("aria-pressed", String(key === camera));
 }
+
+function showFilter(cameras) {
+  $("filter-label").hidden = cameras.length < 2;
+  const names = ["all", ...cameras.map((c) => c.name)];
+  if (!names.includes(historyCam) && cameras.length > 1) historyCam = "all";
+  const select = $("camera-filter");
+  if ([...select.options].map((o) => o.value).join() !== names.join()) {
+    select.replaceChildren(...names.map((name) => {
+      const option = document.createElement("option");
+      option.value = name;
+      option.textContent = name === "all" ? "All cameras" : niceName(name);
+      return option;
+    }));
+  }
+  if (cameras.length > 1) select.value = historyCam;
+}
+
+$("camera-filter").addEventListener("change", () => {
+  historyCam = $("camera-filter").value; // the next refresh shows it, within a second
+  kept.clear();
+  $("history").replaceChildren();
+});
 
 async function showTiles(cameras) {
   $("cameras").hidden = cameras.length < 2;
@@ -178,8 +204,10 @@ async function refresh() {
   try {
     const wanted = peopleOnly;
     const asked = camera;
+    const filter = historyCam;
     const query = new URLSearchParams();
     if (asked !== undefined) query.set("cam", asked);
+    if (filter !== undefined) query.set("filter", filter);
     if (wanted) query.set("people", "");
     const response = await fetch(`/api/status?${query}`);
     if (!response.ok) { // the camera we were showing is gone
@@ -190,7 +218,10 @@ async function refresh() {
     if (camera === undefined) camera = status.camera;
     showEvents(status.events);
     await showTiles(status.cameras);
-    if (wanted === peopleOnly && asked === camera) showHistory(status.history, status.history_total);
+    showFilter(status.cameras);
+    // with several cameras the first answer was for the camera shown only; the next one has the filter
+    const settled = filter !== undefined || status.cameras.length < 2;
+    if (settled && wanted === peopleOnly && filter === historyCam) showHistory(status.history, status.history_total);
     if (!paused && asked === camera) {
       if (status.picture) await showPicture(status.picture.received);
       showLive(status.picture);

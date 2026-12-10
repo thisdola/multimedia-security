@@ -121,16 +121,24 @@ def make_server(port, folder, public, secret):
                 if data is None:
                     return self.reply(404, {"error": "No picture yet"})
                 return self.reply(200, data, "image/png")
-            kept = history.times(saved)
+            # the history of the camera shown, or with ?filter= of all cameras or one chosen
+            chosen = query.get("filter", [None])[0]
+            if chosen is not None and chosen != "all" and chosen not in known:
+                return self.reply(404, {"error": "Not found"})
+            sources = [cam] if chosen is None else known if chosen == "all" else [chosen]
+            kept = sorted(((t, c) for c in sources for t in history.times(os.path.join(folder, c, "history"))),
+                          reverse=True)
             if "people" in query:
                 # shortcut: reads every label on each refresh, index them if the history gets slow
-                kept = [t for t in kept if history.label(saved, t) == "person"]
+                kept = [(t, c) for t, c in kept if history.label(os.path.join(folder, c, "history"), t) == "person"]
             # shortcut: checks every camera's signature on each refresh, cache by file time for many cameras
             overview = [{"name": c, "picture": picture_of(Path(folder, c, "filenameDec.png"))[1]} for c in known]
             self.reply(200, {"camera": cam, "cameras": overview,
                              "picture": next(o["picture"] for o in overview if o["name"] == cam),
                              "events": events.recent(log),
-                             "history": [{"taken": t, "label": history.label(saved, t)} for t in kept[:SHOWN]],
+                             "history": [{"taken": t, "camera": c,
+                                          "label": history.label(os.path.join(folder, c, "history"), t)}
+                                         for t, c in kept[:SHOWN]],
                              "history_total": len(kept)})
 
         def do_POST(self):

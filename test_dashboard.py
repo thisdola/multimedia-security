@@ -63,11 +63,11 @@ class DashboardTest(unittest.TestCase):
                 f.write(self.genuine)
         status = self.request("GET", "/api/status")[1]
         self.assertEqual((status["history"], status["history_total"]),
-                         ([{"taken": 2000, "label": None}, {"taken": 1000, "label": None}], 2))
+                         ([{"taken": 2000, "camera": "", "label": None}, {"taken": 1000, "camera": "", "label": None}], 2))
         with open(os.path.join(self.path("history"), "1000.txt"), "w") as f:
             f.write("person")
         status = self.request("GET", "/api/status?people")[1]
-        self.assertEqual((status["history"], status["history_total"]), ([{"taken": 1000, "label": "person"}], 1))
+        self.assertEqual((status["history"], status["history_total"]), ([{"taken": 1000, "camera": "", "label": "person"}], 1))
         self.assertEqual(self.request("GET", "/history/1000.png")[1], self.genuine)
         for url in ["/history/3.png", "/history/../signing.key", "/history/..%2Fsigning.key", "/history/"]:
             self.assertEqual(self.request("GET", url)[0], 404)
@@ -88,7 +88,23 @@ class DashboardTest(unittest.TestCase):
         self.assertEqual(status["history_total"], 0)
         self.assertEqual(self.request("GET", "/latest.png?cam=10.0.0.6_5555")[1], self.genuine)
         self.assertEqual(self.request("GET", "/history/1000.png?cam=10.0.0.5_5555")[1], self.genuine)
-        for url in ["/api/status?cam=..", "/api/status?cam=history", "/latest.png?cam=..%2F..", "/history/1000.png?cam=x"]:
+        # history of all cameras, newest first, or of one chosen camera
+        for name, times in (("10.0.0.5_5555", (1000, 3000)), ("10.0.0.6_5555", (2000,))):
+            os.makedirs(os.path.join(self.path(name), "history"), exist_ok=True)
+            for taken in times:
+                with open(os.path.join(self.path(name), "history", f"{taken}.png"), "wb") as f:
+                    f.write(self.genuine)
+        with open(os.path.join(self.path("10.0.0.6_5555"), "history", "2000.txt"), "w") as f:
+            f.write("person")
+        everything = self.request("GET", "/api/status?filter=all")[1]
+        self.assertEqual([(h["taken"], h["camera"]) for h in everything["history"]],
+                         [(3000, "10.0.0.5_5555"), (2000, "10.0.0.6_5555"), (1000, "10.0.0.5_5555")])
+        self.assertEqual(everything["history_total"], 3)
+        one = self.request("GET", "/api/status?filter=10.0.0.6_5555")[1]
+        self.assertEqual([h["taken"] for h in one["history"]], [2000])
+        people = self.request("GET", "/api/status?filter=all&people")[1]
+        self.assertEqual([(h["taken"], h["label"]) for h in people["history"]], [(2000, "person")])
+        for url in ["/api/status?cam=..", "/api/status?cam=history", "/api/status?filter=..", "/api/status?filter=x", "/latest.png?cam=..%2F..", "/history/1000.png?cam=x"]:
             self.assertEqual(self.request("GET", url)[0], 404)
 
     def test_pages_are_served(self):
