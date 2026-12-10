@@ -78,10 +78,14 @@ const kept = new Map(); // capture time -> list item, so pictures are not loaded
 
 const NAMES = { person: "Person", cat: "Cat", dog: "Dog", car: "Car" };
 let peopleOnly = false;
+let selecting = false; // choosing pictures to delete instead of opening them
+const selected = new Map(); // `${camera}/${taken}` -> {camera, taken}
 
 function historyItem({ taken, camera: cam, label: seen }) {
   const item = document.createElement("li");
   item.dataset.key = `${cam}/${taken}`;
+  item.dataset.camera = cam;
+  item.dataset.taken = taken;
   const button = document.createElement("button");
   button.type = "button";
   const picture = document.createElement("img");
@@ -101,6 +105,7 @@ function historyItem({ taken, camera: cam, label: seen }) {
   button.append(picture, label);
   button.setAttribute("aria-label", `${what.textContent}, ${niceName(cam)}: check the picture from ${clock(taken)}`);
   button.addEventListener("click", async () => {
+    if (selecting) return toggleSelected(item.dataset.key, { camera: cam, taken });
     const response = await fetch(picture.src);
     if (!response.ok) return;
     $("check-title").scrollIntoView({ block: "start" });
@@ -110,16 +115,119 @@ function historyItem({ taken, camera: cam, label: seen }) {
   return item;
 }
 
+function showSelection() {
+  const count = selected.size;
+  $("selection").hidden = !selecting;
+  $("select-mode").setAttribute("aria-pressed", String(selecting));
+  setText($("selected-count"), `${count} selected`);
+  setText($("ask-count"), `Delete ${count} ${count === 1 ? "picture" : "pictures"}`);
+  $("delete-selected").disabled = count === 0;
+  if (count === 0) askDeleteMany(false);
+  for (const [key, item] of kept) {
+    const on = selected.has(key);
+    item.toggleAttribute("data-selected", on);
+    const button = item.firstElementChild;
+    if (selecting) button.setAttribute("aria-pressed", String(on));
+    else button.removeAttribute("aria-pressed");
+  }
+}
+
+function toggleSelected(key, picture) {
+  if (!selected.delete(key)) selected.set(key, picture);
+  askDeleteMany(false); // the count changed, so ask again
+  showSelection();
+}
+
+function askDeleteMany(asking) {
+  $("delete-selected").hidden = asking;
+  $("delete-many-ask").hidden = !asking;
+  if (asking) $("delete-many-no").focus();
+}
+
+$("select-mode").addEventListener("click", () => {
+  selecting = !selecting;
+  if (!selecting) selected.clear();
+  $("select-note").hidden = true;
+  askDeleteMany(false);
+  showSelection();
+  setText($("history-note"), historyNote.text());
+});
+$("select-all").addEventListener("click", () => {
+  for (const [key, item] of kept) selected.set(key, { camera: item.dataset.camera, taken: Number(item.dataset.taken) });
+  askDeleteMany(false);
+  showSelection();
+});
+$("select-none").addEventListener("click", () => {
+  selected.clear();
+  showSelection();
+});
+$("delete-selected").addEventListener("click", () => askDeleteMany(true));
+$("delete-many-no").addEventListener("click", () => {
+  askDeleteMany(false);
+  $("delete-selected").focus();
+});
+$("delete-many-yes").addEventListener("click", async () => {
+  const chosen = new Map(selected);
+  const note = $("select-note");
+  try {
+    const response = await fetch("/api/delete", {
+      method: "POST",
+      headers: { "Content-Type": "application/octet-stream" },
+      body: JSON.stringify({ pictures: [...chosen.values()] }),
+    });
+    if (!response.ok) {
+      note.textContent = (await response.json()).error;
+      note.hidden = false;
+      askDeleteMany(false);
+      return;
+    }
+    const result = await response.json();
+    for (const key of chosen.keys()) { // gone now, not at the next refresh
+      kept.delete(key);
+      selected.delete(key);
+      $("history").querySelector(`[data-key="${CSS.escape(key)}"]`)?.remove();
+    }
+    if (checked && chosen.has(`${checked.camera}/${checked.taken}`)) {
+      latestCheck++; // a check still running must not show the picture again
+      checked = null;
+      $("result").hidden = true;
+      $("remove").hidden = true;
+    }
+    const left = result.busy ? ` ${result.busy} could not be deleted because they are in use; try again.` : "";
+    note.textContent = `${result.deleted} ${result.deleted === 1 ? "picture was" : "pictures were"} deleted. This cannot be undone.${left}`;
+    note.hidden = false;
+  } catch {
+    note.textContent = "Could not delete. Make sure dashboard.py is running.";
+    note.hidden = false;
+  }
+  askDeleteMany(false);
+  showSelection();
+});
+
+const historyNote = {
+  total: 0,
+  shown: 0,
+  text() {
+    if (this.total === 0) {
+      return peopleOnly ? "No pictures with a person in them." : "Pictures are kept here when something moves in view.";
+    }
+    const what = selecting ? "Choose the pictures to delete." : "Select one to check it.";
+    return `Showing ${this.shown} of ${this.total}. ${what} All are kept on this computer.`;
+  },
+};
+
 function showHistory(entries, total) {
-  setText($("history-note"), total === 0
-    ? (peopleOnly ? "No pictures with a person in them." : "Pictures are kept here when something moves in view.")
-    : `Showing ${entries.length} of ${total}. Select one to check it. All are kept on this computer.`);
+  historyNote.total = total;
+  historyNote.shown = entries.length;
+  setText($("history-note"), historyNote.text());
   const key = (e) => `${e.camera}/${e.taken}`;
   if (entries.map(key).join() === [...kept.keys()].join()) return;
   const items = entries.map((e) => [key(e), kept.get(key(e)) || historyItem(e)]);
   kept.clear();
   for (const [taken, item] of items) kept.set(taken, item);
   $("history").replaceChildren(...kept.values());
+  for (const key of selected.keys()) if (!kept.has(key)) selected.delete(key); // scrolled out of the list
+  showSelection();
 }
 
 const tiles = new Map(); // camera folder name -> {item, image, name, state, received}
