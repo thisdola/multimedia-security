@@ -10,7 +10,8 @@ import os
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import unquote
+import re
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from PIL import Image
 
@@ -20,6 +21,7 @@ from protocol import load_secret
 from signature import check_signature, load_public
 from verify import examine
 
+CAMERA = re.compile(r"[A-Za-z0-9._-]{1,80}")  # a camera's folder name, as client.py makes it
 MAX_UPLOAD = 10_000_000
 MAX_PIXELS = 16_000_000
 SHOWN = 24  # newest history pictures listed on the page
@@ -40,10 +42,30 @@ class Server(ThreadingHTTPServer):
     allow_reuse_address = os.name != "nt"
 
 
+def cameras(folder):
+    """Folder names of the cameras client.py has received from. [""] is the folder itself (one camera)."""
+    try:
+        found = sorted(d.name for d in Path(folder).iterdir() if CAMERA.fullmatch(d.name) and d.is_dir()
+                       and ((d / "filenameDec.png").exists() or (d / "history").is_dir()))
+    except OSError:
+        found = []
+    return found or [""]
+
+
 def make_server(port, folder, public, secret):
-    latest = Path(folder) / "filenameDec.png"
     log = os.path.join(folder, "events.db")
-    saved = os.path.join(folder, "history")
+
+    def picture_of(latest):
+        """The newest picture's bytes and what we know about it, or (None, None)."""
+        try:
+            received = latest.stat().st_mtime
+            data = latest.read_bytes()
+        except OSError:  # no picture yet, or being replaced right now
+            return None, None
+        taken = check_signature(io.BytesIO(data), public)
+        # age since arrival uses this computer's clock only; the camera's may differ
+        return data, {"genuine": taken is not None, "taken_ms": taken,
+                      "received": received, "age": max(0, time.time() - received)}
 
     class Handler(BaseHTTPRequestHandler):
         timeout = 10
@@ -73,39 +95,41 @@ def make_server(port, folder, public, secret):
         def do_GET(self):
             if not self.local_request():
                 return
-            if self.path in FILES:
-                name, content_type = FILES[self.path]
+            url = urlsplit(self.path)
+            if url.path in FILES:
+                name, content_type = FILES[url.path]
                 return self.reply(200, (WEB / name).read_bytes(), content_type)
-            if self.path.startswith("/history/"):
-                name = self.path[len("/history/"):]
+            query = parse_qs(url.query, keep_blank_values=True)
+            known = cameras(folder)
+            cam = query.get("cam", [known[0]])[0]
+            if cam not in known:  # only a folder client.py made, so no other path can be asked for
+                return self.reply(404, {"error": "Not found"})
+            latest = Path(folder, cam, "filenameDec.png")
+            saved = os.path.join(folder, cam, "history")
+            if url.path.startswith("/history/"):
+                name = url.path[len("/history/"):]
                 if history.NAME.fullmatch(name):  # digits only, so no other file can be asked for
                     try:
                         return self.reply(200, (Path(saved) / name).read_bytes(), "image/png")
                     except OSError:
                         pass
                 return self.reply(404, {"error": "Not found"})
-            if self.path not in ("/api/status", "/api/status?people", "/latest.png"):
+            if url.path not in ("/api/status", "/latest.png"):
                 return self.reply(404, {"error": "Not found"})
-            try:
-                received = latest.stat().st_mtime
-                data = latest.read_bytes()
-            except OSError:  # no picture yet, or being replaced right now
-                data = None
-            if self.path == "/latest.png":
+            if url.path == "/latest.png":
+                data, _ = picture_of(latest)
                 if data is None:
                     return self.reply(404, {"error": "No picture yet"})
                 return self.reply(200, data, "image/png")
-            picture = None
-            if data is not None:
-                taken = check_signature(io.BytesIO(data), public)
-                # age since arrival uses this computer's clock only; the camera's may differ
-                picture = {"genuine": taken is not None, "taken_ms": taken,
-                           "received": received, "age": max(0, time.time() - received)}
             kept = history.times(saved)
-            if self.path.endswith("?people"):
+            if "people" in query:
                 # shortcut: reads every label on each refresh, index them if the history gets slow
                 kept = [t for t in kept if history.label(saved, t) == "person"]
-            self.reply(200, {"picture": picture, "events": events.recent(log),
+            # shortcut: checks every camera's signature on each refresh, cache by file time for many cameras
+            overview = [{"name": c, "picture": picture_of(Path(folder, c, "filenameDec.png"))[1]} for c in known]
+            self.reply(200, {"camera": cam, "cameras": overview,
+                             "picture": next(o["picture"] for o in overview if o["name"] == cam),
+                             "events": events.recent(log),
                              "history": [{"taken": t, "label": history.label(saved, t)} for t in kept[:SHOWN]],
                              "history_total": len(kept)})
 

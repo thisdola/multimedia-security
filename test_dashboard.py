@@ -72,6 +72,25 @@ class DashboardTest(unittest.TestCase):
         for url in ["/history/3.png", "/history/../signing.key", "/history/..%2Fsigning.key", "/history/"]:
             self.assertEqual(self.request("GET", url)[0], 404)
 
+    def test_several_cameras_are_listed_and_chosen(self):
+        for name in ("10.0.0.5_5555", "10.0.0.6_5555"):
+            os.makedirs(os.path.join(self.path(name), "history"))
+        with open(os.path.join(self.path("10.0.0.6_5555"), "filenameDec.png"), "wb") as f:
+            f.write(self.genuine)
+        with open(os.path.join(self.path("10.0.0.5_5555"), "history", "1000.png"), "wb") as f:
+            f.write(self.genuine)
+        status = self.request("GET", "/api/status")[1]
+        self.assertEqual([c["name"] for c in status["cameras"]], ["10.0.0.5_5555", "10.0.0.6_5555"])
+        self.assertEqual((status["camera"], status["picture"], status["history_total"]),
+                         ("10.0.0.5_5555", None, 1))
+        status = self.request("GET", "/api/status?cam=10.0.0.6_5555")[1]
+        self.assertTrue(status["picture"]["genuine"])
+        self.assertEqual(status["history_total"], 0)
+        self.assertEqual(self.request("GET", "/latest.png?cam=10.0.0.6_5555")[1], self.genuine)
+        self.assertEqual(self.request("GET", "/history/1000.png?cam=10.0.0.5_5555")[1], self.genuine)
+        for url in ["/api/status?cam=..", "/api/status?cam=history", "/latest.png?cam=..%2F..", "/history/1000.png?cam=x"]:
+            self.assertEqual(self.request("GET", url)[0], 404)
+
     def test_pages_are_served(self):
         for url in ["/", "/app.js", "/style.css"]:
             self.assertEqual(self.request("GET", url)[0], 200)
